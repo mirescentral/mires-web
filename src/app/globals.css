@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --color-eden-black: #0A0A0A;
+  --color-eden-white: #FFFFFF;
+  --color-eden-cream: #F9F8F6;
+  --color-eden-stone: #E6E5E1;
+  --color-eden-muted: #737373;
+
+  --font-sans: var(--font-inter), sans-serif;
+  --font-serif: var(--font-playfair), serif;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-eden-cream);
+    color: var(--color-eden-black);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-serif-eden {
+    font-family: var(--font-serif);
+    letter-spacing: -0.03em;
+  }
+
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 4px;
+  }
+
+  ::selection {
+    @apply bg-eden-black text-eden-white;
+  }
+}
+
+@layer components {
+  .site-container {
+    width: min(100% - 2.5rem, 80rem);
+    margin-inline: auto;
+  }
+
+  .section-space {
+    padding-block: clamp(5rem, 9vw, 8rem);
+  }
+
+  .page-title {
+    font-family: var(--font-serif);
+    font-size: clamp(3.25rem, 8vw, 6rem);
+    line-height: 0.95;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+
+  .page-description {
+    max-width: 42rem;
+    font-size: clamp(1rem, 2vw, 1.25rem);
+    line-height: 1.7;
+    text-wrap: pretty;
+  }
+}
+
+@layer utilities {
+  .fade-in-up {
+    animation: fadeInUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  @keyframes fadeInUp {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .fade-in-up {
+    animation: none;
+  }
+}

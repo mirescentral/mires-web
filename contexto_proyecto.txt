@@ -1,0 +1,3650 @@
+==================================================
+       CONTEXTO INTEGRAL - PLATAFORMA MIRES       
+==================================================
+Fecha de extracción: 7/2/2026, 7:58:36 PM
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/contacto/FormularioContacto.tsx
+======================================================================
+
+"use client";
+
+import { useState } from "react";
+import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
+import { enviarMensaje } from "./actions";
+
+export default function FormularioContacto() {
+  const [isPending, setIsPending] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  async function handleSubmit(formData: FormData) {
+    setIsPending(true);
+    setErrorMessage("");
+
+    try {
+      const result = await enviarMensaje(formData);
+
+      if (!result.success) {
+        setErrorMessage(result.error ?? "No fue posible enviar el mensaje.");
+        return;
+      }
+
+      setIsSuccess(true);
+    } catch {
+      setErrorMessage("Ocurrió un problema de conexión. Intenta nuevamente.");
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  if (isSuccess) {
+    return (
+      <div role="status" className="flex min-h-[400px] h-full flex-col items-center justify-center bg-eden-cream p-10 text-center md:p-16">
+        <CheckCircle2 aria-hidden="true" size={40} className="mb-6 text-eden-black" />
+        <h2 className="mb-4 font-serif text-3xl">¡Mensaje enviado!</h2>
+        <p className="text-sm font-light text-eden-muted">
+          Gracias por escribirnos. Nuestro equipo te contactará a la brevedad.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-eden-cream p-10 md:p-16">
+      <h2 className="mb-8 font-serif text-3xl">Envíanos un mensaje</h2>
+      <form action={handleSubmit} className="space-y-8">
+        <div>
+          <label htmlFor="contacto-nombre" className="mb-3 block text-xs font-semibold uppercase tracking-widest text-eden-black/70">
+            Nombre completo
+          </label>
+          <input
+            id="contacto-nombre"
+            type="text"
+            name="nombre"
+            autoComplete="name"
+            maxLength={100}
+            required
+            className="w-full rounded-none border-b border-eden-stone bg-transparent py-3 text-eden-black outline-none transition-colors focus:border-eden-black"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="contacto-email" className="mb-3 block text-xs font-semibold uppercase tracking-widest text-eden-black/70">
+            Correo electrónico
+          </label>
+          <input
+            id="contacto-email"
+            type="email"
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            maxLength={160}
+            required
+            className="w-full rounded-none border-b border-eden-stone bg-transparent py-3 text-eden-black outline-none transition-colors focus:border-eden-black"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="contacto-mensaje" className="mb-3 block text-xs font-semibold uppercase tracking-widest text-eden-black/70">
+            Mensaje
+          </label>
+          <textarea
+            id="contacto-mensaje"
+            name="mensaje"
+            rows={5}
+            minLength={10}
+            maxLength={3000}
+            required
+            className="w-full resize-y rounded-none border-b border-eden-stone bg-transparent py-3 text-eden-black outline-none transition-colors focus:border-eden-black"
+          />
+        </div>
+
+        {errorMessage && (
+          <p role="alert" aria-live="assertive" className="text-sm font-medium text-red-700">
+            {errorMessage}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={isPending}
+          className="mt-4 flex w-full items-center justify-center gap-3 bg-eden-black py-5 text-xs font-semibold uppercase tracking-[0.2em] text-eden-white transition-colors hover:bg-eden-muted disabled:bg-eden-stone disabled:text-eden-muted"
+        >
+          {isPending ? <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" /> : <ArrowRight aria-hidden="true" className="h-5 w-5" />}
+          {isPending ? "Enviando..." : "Enviar mensaje"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/contacto/actions.ts
+======================================================================
+
+"use server";
+
+import { Resend } from "resend";
+import { createClient } from "@/utils/supabase/server";
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>'"]/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "'": "&#39;",
+      '"': "&quot;",
+    };
+    return entities[character];
+  });
+}
+
+export async function enviarMensaje(formData: FormData) {
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const mensaje = String(formData.get("mensaje") ?? "").trim();
+
+  if (nombre.length < 2 || nombre.length > 100 || mensaje.length < 10 || mensaje.length > 3000) {
+    return { success: false, error: "Revisa los datos ingresados." };
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
+    return { success: false, error: "Ingresa un correo electrónico válido." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("mensajes_contacto").insert([{ nombre, email, mensaje }]);
+
+  if (error) {
+    console.error("Error guardando mensaje:", error);
+    return { success: false, error: "No fue posible guardar el mensaje." };
+  }
+
+  if (process.env.RESEND_API_KEY) {
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const safeNombre = escapeHtml(nombre);
+    const safeEmail = escapeHtml(email);
+    const safeMensaje = escapeHtml(mensaje);
+
+    const { error: emailError } = await resend.emails.send({
+      from: process.env.RESEND_FROM_EMAIL ?? "Mires Web <onboarding@resend.dev>",
+      to: process.env.CONTACT_EMAIL ?? "contacto@mires.cl",
+      replyTo: email,
+      subject: `Nuevo mensaje de ${nombre}`,
+      html: `
+        <!doctype html>
+        <html lang="es">
+          <body style="margin:0;padding:40px;background:#F5F4F0;font-family:Arial,sans-serif;color:#0A0A0A;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+              <tr><td align="center">
+                <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #E0DDD6;">
+                  <tr><td style="background:#0A0A0A;padding:32px 48px;color:#ffffff;font-family:Georgia,serif;font-size:24px;font-weight:bold;">mires.</td></tr>
+                  <tr><td style="padding:40px 48px;">
+                    <p style="margin:0 0 8px;font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#737373;">Formulario de contacto</p>
+                    <h1 style="margin:0 0 32px;font-family:Georgia,serif;font-size:32px;">Nuevo mensaje recibido</h1>
+                    <p><strong>Nombre:</strong> ${safeNombre}</p>
+                    <p><strong>Correo:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
+                    <p style="white-space:pre-wrap;line-height:1.7;"><strong>Mensaje:</strong><br>${safeMensaje}</p>
+                  </td></tr>
+                </table>
+              </td></tr>
+            </table>
+          </body>
+        </html>`,
+    });
+
+    if (emailError) console.error("El mensaje se guardó, pero el correo falló:", emailError);
+  }
+
+  return { success: true };
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/contacto/page.tsx
+======================================================================
+
+import { Clock, Mail, MapPin, Phone } from "lucide-react";
+import { createClient } from "@/utils/supabase/server";
+import FormularioContacto from "./FormularioContacto";
+
+export const metadata = { title: "Contacto | mires" };
+
+export default async function ContactoPage() {
+  const supabase = await createClient();
+  const { data: sedes } = await supabase.from("sedes").select("*").order("nombre");
+
+  return (
+    <div className="min-h-screen bg-eden-cream pb-24 pt-32 text-eden-black">
+      <div className="site-container">
+        <header className="mb-20 max-w-4xl fade-in-up md:mb-28">
+          <span className="mb-4 block text-xs font-bold uppercase tracking-[0.25em] text-eden-black/70">Contacto</span>
+          <h1 className="page-title mb-8">Estamos aquí <br />para acompañarte.</h1>
+          <p className="page-description font-light text-eden-muted">
+            ¿Tienes alguna pregunta, necesitas oración o deseas saber más sobre cómo involucrarte? Escríbenos y nuestro equipo se pondrá en contacto contigo.
+          </p>
+        </header>
+
+        <div className="grid grid-cols-1 items-start gap-16 md:gap-24 lg:grid-cols-12">
+          <div className="border border-eden-stone/60 bg-eden-white p-0 shadow-sm lg:col-span-7">
+            <FormularioContacto />
+          </div>
+
+          <div className="space-y-16 lg:col-span-5">
+            <section className="space-y-6" aria-labelledby="informacion-general">
+              <h2 id="informacion-general" className="font-serif text-2xl tracking-tight">Información general</h2>
+              <div className="space-y-4 text-sm font-light text-eden-muted">
+                <p className="flex items-center gap-4">
+                  <Mail aria-hidden="true" size={18} className="shrink-0 text-eden-black" />
+                  <a href="mailto:contacto@mirescentral.org" className="underline-offset-4 hover:underline">contacto@mirescentral.org</a>
+                </p>
+                <p className="flex items-center gap-4">
+                  <Phone aria-hidden="true" size={18} className="shrink-0 text-eden-black" />
+                  <a href="tel:+56223456789" className="underline-offset-4 hover:underline">+56 2 2345 6789</a>
+                </p>
+              </div>
+            </section>
+
+            <section className="space-y-8" aria-labelledby="nuestras-casas">
+              <h2 id="nuestras-casas" className="font-serif text-2xl tracking-tight">Nuestras casas</h2>
+              <div className="space-y-8 border-t border-eden-stone/60 pt-6">
+                {sedes?.map((sede) => (
+                  <article key={sede.id} className="space-y-3">
+                    <h3 className="font-serif text-xl text-eden-black">{sede.nombre}</h3>
+                    <div className="space-y-2 text-xs font-light leading-relaxed text-eden-muted">
+                      <p className="flex items-start gap-3"><MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-eden-black" /><span>{sede.direccion || "Dirección por confirmar"}</span></p>
+                      <p className="flex items-center gap-3"><Clock aria-hidden="true" size={14} className="shrink-0 text-eden-black" /><span>{sede.horarios || "Horarios por confirmar"}</span></p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/devocionales/page.tsx
+======================================================================
+
+import { BookOpen } from 'lucide-react';
+
+export const metadata = {
+  title: "Devocionales | mires",
+  description: "Reflexiones y recursos espirituales para tu crecimiento.",
+};
+
+export default function DevocionalesPage() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] py-32 px-6 flex flex-col items-center justify-center text-center">
+      <div className="bg-white p-12 rounded-3xl shadow-sm border border-gray-100 max-w-2xl w-full">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center text-[#1A2E4A]">
+            <BookOpen size={40} />
+          </div>
+        </div>
+        <h1 className="text-4xl md:text-5xl font-serif text-[#1A2E4A] mb-4 font-bold tracking-tight">
+          Devocionales
+        </h1>
+        <p className="text-lg text-gray-600 font-sans leading-relaxed">
+          Estamos preparando este espacio para compartir reflexiones diarias y recursos espirituales que bendecirán tu vida. ¡Vuelve muy pronto!
+        </p>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/escuela-alabanza/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/eventos/page.tsx
+======================================================================
+
+import { ArrowRight, Calendar } from "lucide-react";
+import { createClient } from "@/utils/supabase/server";
+import { formatChileDateTime } from "@/utils/date/chile";
+
+export const metadata = { title: "Eventos | mires" };
+
+type SedeRelation = { nombre?: string | null } | { nombre?: string | null }[] | null;
+
+export default async function EventosPage() {
+  const supabase = await createClient();
+  const { data: eventos } = await supabase
+    .from("eventos")
+    .select("*, sedes(nombre)")
+    .gte("fecha", new Date().toISOString())
+    .order("fecha", { ascending: true });
+
+  return (
+    <div className="min-h-screen bg-eden-black pt-24 text-eden-white md:pt-32">
+      <section className="section-space border-b border-eden-white/10 px-6">
+        <div className="site-container max-w-4xl text-center fade-in-up">
+          <span className="mb-6 block text-xs font-semibold uppercase tracking-[0.25em] text-eden-stone/60">Cartelera</span>
+          <h1 className="page-title mb-8">Lo que está <br className="hidden md:block" /> pasando.</h1>
+          <p className="page-description mx-auto font-light text-eden-stone/80">
+            Mantente al día con nuestras próximas actividades, reuniones y eventos especiales.
+          </p>
+        </div>
+      </section>
+
+      <section className="section-space">
+        <div className="site-container max-w-5xl">
+          {!eventos?.length ? (
+            <div className="border border-eden-white/10 py-20 text-center">
+              <p className="text-sm font-light uppercase tracking-widest text-eden-stone/60">No hay eventos próximos programados.</p>
+            </div>
+          ) : (
+            <ul className="flex flex-col">
+              {eventos.map((evento) => {
+                const sedeData = evento.sedes as SedeRelation;
+                const nombreSede = Array.isArray(sedeData) ? sedeData[0]?.nombre : sedeData?.nombre;
+
+                return (
+                  <li
+                    key={evento.id}
+                    className="group flex flex-col justify-between gap-6 border-b border-eden-white/10 px-6 py-10 transition-colors hover:bg-eden-white/5 md:flex-row md:items-center"
+                  >
+                    <div>
+                      <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-eden-stone/60">
+                        <Calendar aria-hidden="true" size={14} />
+                        <time dateTime={evento.fecha}>{formatChileDateTime(evento.fecha)}</time>
+                      </p>
+                      <h2 className="font-serif text-3xl text-eden-white md:text-4xl">{evento.titulo}</h2>
+                      {nombreSede && <p className="mt-3 font-light text-eden-stone">{nombreSede}</p>}
+                    </div>
+
+                    {evento.registro_url && (
+                      <a
+                        href={evento.registro_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-3 rounded-full border border-eden-white/30 px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-eden-white transition-colors hover:text-eden-stone"
+                      >
+                        Registrarse
+                        <ArrowRight aria-hidden="true" size={14} />
+                        <span className="sr-only">Se abre en una pestaña nueva</span>
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/fundacion-proximo/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/layout.tsx
+======================================================================
+
+import Footer from "@/components/Footer";
+import Navbar from "@/components/Navbar";
+
+export default function PublicLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <a
+        href="#contenido-principal"
+        className="fixed left-4 top-4 z-[100] -translate-y-24 bg-eden-black px-5 py-3 text-sm font-semibold text-eden-white transition-transform focus:translate-y-0"
+      >
+        Saltar al contenido
+      </a>
+
+      <Navbar />
+
+      <main id="contenido-principal" tabIndex={-1} className="flex-grow outline-none">
+        {children}
+      </main>
+
+      <Footer />
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/ministerios/page.tsx
+======================================================================
+
+import Image from "next/image";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Baby,
+  BookOpen,
+  Coffee,
+  HandHeart,
+  Heart,
+  HelpCircle,
+  Music,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { createClient } from "@/utils/supabase/server";
+
+export const metadata = { title: "Ministerios | mires" };
+
+const iconos: Record<string, LucideIcon> = {
+  Heart,
+  Users,
+  Music,
+  BookOpen,
+  Baby,
+  HandHeart,
+  Coffee,
+};
+
+const rutasMinisterios: Record<string, string> = {
+  "mires kids": "/mires-kids",
+  "nuevos hijos": "/nuevos-hijos",
+  "punto de encuentro": "/punto-encuentro",
+  "vive mujer": "/vive-mujer",
+  "escuela de alabanza": "/escuela-alabanza",
+  "fundación próximo": "/fundacion-proximo",
+  "fundacion proximo": "/fundacion-proximo",
+};
+
+export default async function MinisteriosPage() {
+  const supabase = await createClient();
+  const { data: ministerios } = await supabase.from("ministerios").select("*").order("nombre", { ascending: true });
+  const {
+    data: { publicUrl },
+  } = supabase.storage.from("recursos_web").getPublicUrl("bg-ministerios.png");
+
+  return (
+    <div className="min-h-screen bg-eden-cream pb-24 pt-32 text-eden-black">
+      <div className="site-container">
+        <header className="relative mb-20 overflow-hidden border border-eden-stone/50 bg-[#EDEAE2] p-12 md:p-20">
+          <div className="pointer-events-none absolute inset-0 z-0 select-none">
+            <Image src={publicUrl} alt="" fill sizes="(max-width: 1280px) 100vw, 1280px" className="object-cover opacity-25 mix-blend-multiply" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#EDEAE2]/95 via-[#EDEAE2]/70 to-transparent" />
+          </div>
+
+          <div className="relative z-10 max-w-3xl">
+            <span className="mb-4 block text-xs font-bold uppercase tracking-[0.25em] text-eden-black/70">Comunidad activa</span>
+            <h1 className="page-title mb-6">Nuestros <br /> ministerios.</h1>
+            <p className="page-description max-w-xl font-light text-eden-muted">
+              Hay un lugar preparado para ti y tu familia. Descubre cómo puedes conectarte, crecer espiritualmente y servir al prójimo.
+            </p>
+          </div>
+        </header>
+
+        <ul className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
+          {ministerios?.map((ministerio) => {
+            const Icono = iconos[ministerio.icono] ?? HelpCircle;
+            const ruta = rutasMinisterios[ministerio.nombre.trim().toLowerCase()];
+            const cardContent = (
+              <>
+                <div>
+                  <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl border border-eden-stone/40 bg-eden-cream text-eden-black">
+                    <Icono aria-hidden="true" size={22} strokeWidth={1.5} />
+                  </div>
+                  <h2 className="mb-3 font-serif text-2xl tracking-tight text-eden-black">{ministerio.nombre}</h2>
+                  <p className="text-sm font-light leading-relaxed text-eden-muted">{ministerio.descripcion_corta}</p>
+                </div>
+                <span className="mt-8 flex items-center justify-between border-t border-eden-stone/20 pt-5 text-xs font-bold uppercase tracking-widest text-eden-black">
+                  {ruta ? "Saber más" : "Información próximamente"}
+                  {ruta && <ArrowRight aria-hidden="true" size={14} className="transition-transform duration-300 group-hover:translate-x-1.5" />}
+                </span>
+              </>
+            );
+
+            return (
+              <li key={ministerio.id}>
+                {ruta ? (
+                  <Link
+                    href={ruta}
+                    aria-label={`Conocer más sobre ${ministerio.nombre}`}
+                    className="group flex h-full flex-col justify-between border border-eden-stone/50 bg-eden-white p-8 transition-[transform,border-color,box-shadow] duration-300 hover:-translate-y-1 hover:border-eden-black hover:shadow-sm focus-visible:-translate-y-1 focus-visible:border-eden-black"
+                  >
+                    {cardContent}
+                  </Link>
+                ) : (
+                  <article className="flex h-full flex-col justify-between border border-eden-stone/50 bg-eden-white p-8">
+                    {cardContent}
+                  </article>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/mires-kids/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/nuevos-hijos/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/ofrendas/page.tsx
+======================================================================
+
+import { ArrowRight } from "lucide-react";
+
+export const metadata = {
+  title: "Dar | mires",
+  description: "Tu generosidad transforma vidas.",
+};
+
+export default function OfrendasPage() {
+  const webpayUrl = process.env.NEXT_PUBLIC_WEBPAY_URL;
+
+  return (
+    <div className="min-h-screen bg-eden-black pt-32 text-eden-white">
+      <section className="section-space border-b border-eden-white/10 px-6">
+        <div className="site-container max-w-4xl text-center fade-in-up">
+          <span className="mb-6 block text-xs font-semibold uppercase tracking-[0.25em] text-eden-stone/60">Adoración</span>
+          <h1 className="page-title mb-8">El acto <br className="hidden md:block" /> de dar.</h1>
+          <p className="page-description mx-auto font-light text-eden-stone/80">
+            Creemos que dar es una respuesta natural de gratitud. Tus aportes sostienen la misión de la iglesia y nos permiten seguir extendiendo el mensaje de Jesús.
+          </p>
+        </div>
+      </section>
+
+      <section className="section-space">
+        <div className="site-container max-w-6xl">
+          <div className="grid grid-cols-1 gap-16 md:grid-cols-2">
+            <section className="border border-eden-white/10 bg-transparent p-10 md:p-16" aria-labelledby="transferencia-bancaria">
+              <h2 id="transferencia-bancaria" className="mb-8 font-serif text-4xl">Transferencia bancaria</h2>
+              <dl className="space-y-4 text-sm font-light tracking-wide text-eden-stone">
+                {[
+                  ["Banco", "Banco de Chile"],
+                  ["Tipo", "Cuenta Corriente"],
+                  ["Número", "1694401205"],
+                  ["RUT", "65.083.328-7"],
+                  ["Email", "transferencias@mires.cl"],
+                ].map(([label, value], index) => (
+                  <div key={label} className={`flex justify-between pb-3 ${index < 4 ? "border-b border-eden-white/10" : "pt-2"}`}>
+                    <dt className="text-xs font-semibold uppercase tracking-widest text-eden-stone/60">{label}</dt>
+                    <dd className={label === "Número" ? "font-medium text-eden-white" : ""}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section className="flex flex-col justify-between border border-eden-white/10 p-10 md:p-16" aria-labelledby="dar-en-linea">
+              <div>
+                <h2 id="dar-en-linea" className="mb-6 font-serif text-4xl">Dar en línea</h2>
+                <p className="mb-10 font-light leading-relaxed text-eden-stone/80">
+                  Realiza tus aportes de manera rápida y segura utilizando tarjetas de crédito o débito a través de nuestro portal de Webpay.
+                </p>
+              </div>
+
+              {webpayUrl ? (
+                <a
+                  href={webpayUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-between bg-eden-white px-8 py-5 text-xs font-semibold uppercase tracking-[0.2em] text-eden-black transition-colors hover:bg-eden-stone"
+                >
+                  Ir a Webpay
+                  <ArrowRight aria-hidden="true" size={16} />
+                  <span className="sr-only">Se abre en una pestaña nueva</span>
+                </a>
+              ) : (
+                <p role="status" className="border border-eden-white/20 p-5 text-sm text-eden-stone">
+                  El portal de pago en línea estará disponible próximamente.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/page.tsx
+======================================================================
+
+import Image from "next/image";
+import Link from "next/link";
+import { createClient } from '@/utils/supabase/server';
+import { ArrowRight, MapPin, Clock } from "lucide-react";
+
+type PlaylistItem = {
+  snippet: {
+    resourceId: { videoId: string };
+    title: string;
+  };
+};
+
+type VideoItem = {
+  id: string;
+  snippet: { title: string };
+  liveStreamingDetails?: unknown;
+};
+
+// Función "Detective" ampliada a 50 videos para encontrar el último video real
+async function getLatestUploadedVideo() {
+  const API_KEY = process.env.YOUTUBE_API_KEY;
+  const CHANNEL_ID = process.env.YOUTUBE_CHANNEL_ID;
+  
+  if (!API_KEY || !CHANNEL_ID) return null;
+
+  try {
+    const uploadsPlaylistId = CHANNEL_ID.replace(/^UC/, 'UU');
+
+    // 1. Aumentamos la red de búsqueda a los últimos 50 videos (el máximo permitido por YouTube)
+    const playlistUrl = `https://www.googleapis.com/youtube/v3/playlistItems?key=${API_KEY}&playlistId=${uploadsPlaylistId}&part=snippet&maxResults=50`;
+    const playlistRes = await fetch(playlistUrl, { next: { revalidate: 3600 } }); 
+    const playlistData = (await playlistRes.json()) as { items?: PlaylistItem[] };
+    
+    if (!playlistData.items || playlistData.items.length === 0) return null;
+
+    // 2. Extraemos todos los IDs de esos 50 videos
+    const videoIds = playlistData.items.map((item) => item.snippet.resourceId.videoId).join(',');
+
+    // 3. Consultamos los datos técnicos profundos de esos 50 videos en un solo viaje
+    const videosUrl = `https://www.googleapis.com/youtube/v3/videos?key=${API_KEY}&id=${videoIds}&part=snippet,liveStreamingDetails`;
+    const videosRes = await fetch(videosUrl, { next: { revalidate: 3600 } });
+    const videosData = (await videosRes.json()) as { items?: VideoItem[] };
+
+    // 4. EL FILTRO ESTRICTO: Buscamos el primer video en el historial que NUNCA tuvo detalles de transmisión en vivo
+    const regularVideo = videosData.items?.find((video) => !video.liveStreamingDetails);
+
+    // Si encuentra un video puro de estudio, lo devuelve
+    if (regularVideo) {
+      return {
+        id: regularVideo.id,
+        title: regularVideo.snippet.title
+      };
+    }
+
+    // Respaldo de seguridad
+    return {
+      id: playlistData.items[0].snippet.resourceId.videoId,
+      title: playlistData.items[0].snippet.title
+    };
+
+  } catch (error) {
+    console.error("Error al obtener el video cargado desde YouTube:", error);
+    return null;
+  }
+}
+
+export default async function Home() {
+  const supabase = await createClient();
+  
+  const [ { data: sedes }, latestVideoItem ] = await Promise.all([
+    supabase.from('sedes').select('*').order('nombre'),
+    getLatestUploadedVideo()
+  ]);
+
+  // URL dinámica de la portada con Supabase Storage
+  const { data: { publicUrl } } = supabase
+    .storage
+    .from('recursos_web')
+    .getPublicUrl('foto-principal-hero.png');
+    
+  const urlFinalImagen = publicUrl;
+
+  // Extraemos las variables limpias que nos envió nuestra función filtrada
+  const videoId = latestVideoItem?.id || '';
+  const videoTitle = latestVideoItem?.title || 'Mensaje Reciente';
+
+  return (
+    <div className="flex flex-col min-h-screen bg-eden-cream text-eden-black">
+      
+      {/* SECCIÓN 1: HERO */}
+      <section className="relative flex min-h-[100svh] w-full items-center justify-center overflow-hidden bg-eden-black py-32">
+        <div className="absolute inset-0 z-0">
+          <Image
+            src={urlFinalImagen}
+            alt="Personas participando en una reunión de Ministerio Restauración"
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover object-center grayscale opacity-60"
+          />
+          <div className="absolute inset-0 bg-eden-black/40 mix-blend-multiply" />
+        </div>
+
+        <div className="site-container relative z-10 flex flex-col items-center px-6 text-center fade-in-up">
+          <h1 className="font-serif text-5xl md:text-7xl lg:text-8xl xl:text-9xl text-eden-white leading-[0.95] tracking-tight mb-8 max-w-6xl">
+            Su gracia escribe nuevas historias.
+          </h1>
+          <p className="font-sans text-sm md:text-base text-eden-stone mb-12 max-w-xl font-light tracking-[0.2em] uppercase">
+            Una iglesia para ti y tu familia.
+          </p>
+          <Link href="/soy-nuevo" className="inline-flex items-center justify-center gap-3 bg-eden-white text-eden-black px-10 py-5 font-sans text-xs font-bold tracking-widest uppercase hover:bg-eden-stone transition-colors duration-300">
+            Planifica tu visita <ArrowRight aria-hidden="true" size={16} />
+          </Link>
+        </div>
+      </section>
+
+      {/* SECCIÓN 2: MANIFIESTO */}
+      <section className="py-32 md:py-48 bg-eden-white">
+        <div className="container mx-auto px-6 max-w-5xl text-center">
+          <h2 className="font-serif text-4xl md:text-5xl lg:text-6xl mb-10 leading-tight text-eden-black tracking-tight">
+            Somos una iglesia de personas que se aman, que bendicen familias e influyen comunidades con el mensaje de Jesús.          </h2>
+          <p className="font-sans text-lg md:text-xl text-eden-muted leading-relaxed max-w-2xl mx-auto font-light">
+            No importa en la etapa en que te encuentres, en Mires hay un lugar preparado para ti. Descubre el propósito que Dios tiene para tu vida junto a nuestra familia de la fe.
+          </p>
+        </div>
+      </section>
+
+      {/* SECCIÓN 2.5: QUIÉNES SOMOS (BLOQUE ASIMÉTRICO EDITORIAL) */}
+      <section className="py-24 md:py-32 bg-eden-cream border-t border-eden-stone/30">
+        <div className="container mx-auto px-6 max-w-6xl">
+          <div className="flex flex-col md:flex-row items-start md:items-center gap-12 md:gap-20">
+            <div className="md:w-1/2 space-y-6">
+              <span className="font-sans text-xs font-bold tracking-[0.2em] uppercase text-eden-muted">
+                Nuestra Identidad
+              </span>
+              <h2 className="font-serif text-4xl md:text-5xl leading-[1.1] text-eden-black tracking-tight">
+                El corazón <br /> detrás de nuestra casa.
+              </h2>
+            </div>
+            <div className="md:w-1/2 space-y-8 border-l border-eden-stone/50 pl-6 md:pl-10">
+              <p className="font-sans text-lg text-eden-muted font-light leading-relaxed">
+                Nuestra convicción está basada en las enseñanzas de la Biblia y en el deseo de crecer espiritualmente, desarrollar una relación más profunda con Dios y compartir nuestra historia contigo.
+              </p>
+              <Link href="/quienes-somos" className="inline-flex items-center gap-3 text-eden-black font-sans text-xs font-bold tracking-widest uppercase hover:text-eden-muted transition-colors duration-300 group">
+                Conócenos a fondo <ArrowRight size={16} className="group-hover:translate-x-2 transition-transform duration-300" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECCIÓN 3: PREDICACIONES */}
+      <section className="py-32 md:py-40 bg-eden-black text-eden-white">
+        <div className="container mx-auto px-6 max-w-7xl">
+          <div className="flex flex-col lg:flex-row gap-16 items-center">
+            <div className="lg:w-5/12 space-y-8">
+              <span className="font-sans text-xs font-bold tracking-[0.2em] uppercase text-eden-muted">
+                No te pierdas nuestras transmisiones y tiempos de adoración.
+              </span>
+              <h2 className="font-serif text-5xl md:text-6xl leading-[1.1] tracking-tight">
+                Suscríbete a nuestro canal de YouTube.
+              </h2>
+              <p className="font-sans text-eden-stone/80 text-lg font-light leading-relaxed">
+                Canciones, inspiración y momentos que acercan tu corazón a Dios.
+              </p>
+              <a href="https://www.youtube.com/@miresCentral/videos" target="_blank" rel="noopener noreferrer" className="inline-flex mt-4 items-center gap-3 border border-eden-white/30 px-8 py-4 font-sans text-xs font-bold tracking-widest uppercase hover:bg-eden-white hover:text-eden-black transition-all duration-300">
+                Ver más videos <ArrowRight aria-hidden="true" size={16} />
+              </a>
+            </div>
+            
+            <div className="lg:w-7/12 w-full">
+              <div className="aspect-video w-full bg-eden-white/5 relative overflow-hidden border border-eden-white/10">
+                {videoId ? (
+                  <iframe 
+                    className="absolute top-0 left-0 w-full h-full grayscale hover:grayscale-0 transition-all duration-700"
+                    src={`https://www.youtube.com/embed/${videoId}?autoplay=0&rel=0`} 
+                    title={videoTitle}
+                    allowFullScreen
+                  ></iframe>
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center text-eden-stone/50 text-sm tracking-widest uppercase">
+                    Cargando último video...
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECCIÓN 4: SEDES */}
+      <section className="py-32 md:py-40 bg-eden-cream">
+        <div className="container mx-auto px-6 max-w-6xl">
+          <div className="mb-24 md:mb-32 flex flex-col md:flex-row md:items-end justify-between gap-8">
+            <h2 className="font-serif text-6xl md:text-7xl lg:text-8xl leading-none text-eden-black tracking-tight">
+              Encuentra <br/>tu lugar.
+            </h2>
+            <p className="font-sans text-eden-muted font-bold uppercase tracking-[0.2em] text-xs pb-4">
+              Nuestras Congregaciones
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-16">
+            {sedes?.map((sede) => (
+              <div key={sede.id} className="group border-t border-eden-stone pt-8">
+                <h3 className="font-serif text-3xl md:text-4xl mb-6 text-eden-black">{sede.nombre}</h3>
+                <div className="space-y-4 mb-10 font-sans text-eden-muted font-light text-sm">
+                  <p className="flex items-center gap-3"><Clock aria-hidden="true" size={18} className="text-eden-black" /> {sede.horarios}</p>
+                  <p className="flex items-start gap-3"><MapPin aria-hidden="true" size={18} className="text-eden-black mt-0.5 shrink-0" /> <span className="leading-relaxed">{sede.direccion}</span></p>
+                </div>
+                {sede.map_url && (
+                  <a href={sede.map_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-3 font-sans text-xs font-bold tracking-widest uppercase text-eden-black group-hover:text-eden-muted transition-colors">
+                    Cómo llegar <ArrowRight size={14} className="group-hover:translate-x-2 transition-transform duration-300"/>
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/privacidad/page.tsx
+======================================================================
+
+import { ShieldCheck } from 'lucide-react';
+
+export const metadata = {
+  title: "Privacidad | mires",
+};
+
+export default function PrivacidadPage() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] py-20 px-6">
+      <div className="max-w-3xl mx-auto bg-white p-10 md:p-16 rounded-3xl shadow-sm border border-gray-100">
+        <div className="flex items-center gap-4 mb-8 pb-8 border-b border-gray-100">
+          <ShieldCheck size={40} className="text-[#E8863A]" />
+          <h1 className="text-3xl md:text-4xl font-serif text-[#1A2E4A] font-bold">
+            Política de Privacidad
+          </h1>
+        </div>
+        
+        <div className="space-y-6 font-sans text-gray-700 leading-relaxed">
+          <p>
+            En <strong>Ministerio Restauración (mires)</strong> valoramos y respetamos tu privacidad. Esta página contiene información sobre cómo manejamos los datos de nuestra comunidad.
+          </p>
+          
+          <h2 className="text-xl font-semibold text-[#1A2E4A] mt-8 mb-4">1. Recopilación de Datos</h2>
+          <p>
+            Al completar nuestros formularios de “Soy Nuevo”, contacto o inscripción a eventos, únicamente solicitamos la información estrictamente necesaria (como nombre y WhatsApp) para poder comunicarnos contigo de manera efectiva y brindarte apoyo pastoral.
+          </p>
+
+          <h2 className="text-xl font-semibold text-[#1A2E4A] mt-8 mb-4">2. Uso de la Información</h2>
+          <p>
+            Los datos proporcionados son de uso exclusivo e interno de la iglesia. No vendemos, alquilamos ni compartimos tu información personal con terceros ajenos a nuestra organización bajo ninguna circunstancia.
+          </p>
+
+          <p className="mt-10 text-sm text-gray-500 bg-gray-50 p-4 rounded-xl">
+            Si tienes alguna duda sobre el manejo de tu información o deseas que eliminemos tus datos de nuestros registros, por favor comunícate con nosotros a través de la página de Contacto.
+          </p>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/punto-encuentro/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/quienes-somos/page.tsx
+======================================================================
+
+import Image from 'next/image';
+import { Heart, Target, Check, Users } from 'lucide-react';
+import { createClient } from '@/utils/supabase/server';
+
+export const metadata = { title: "Quiénes Somos | mires" };
+
+export default async function QuienesSomosPage() {
+  const supabase = await createClient();
+
+  const { data: { publicUrl } } = supabase.storage.from('recursos_web').getPublicUrl('bg-quienes-somos.png');
+  const urlFondo = publicUrl;
+
+  const creencias = [
+    "Creemos y afirmamos en un solo Dios eterno.",
+    "Creemos y afirmamos en la Trinidad de Dios: Padre, Hijo y Espíritu Santo.",
+    "Creemos y afirmamos en la Biblia, inspirada por el Espíritu Santo, como la Palabra de Dios y guía para la vida.",
+    "Creemos y afirmamos que todos los seres humanos hemos pecado y necesitamos la gracia y el perdón de Dios.",
+    "Creemos y afirmamos en nuestro Señor Jesucristo como el único y suficiente Salvador, quien entregó su vida por la humanidad, murió por nuestros pecados y resucitó al tercer día.",
+    "Creemos y afirmamos que toda persona que cree en Jesucristo como el Hijo de Dios y le recibe por fe tiene vida eterna.",
+    "Creemos y afirmamos que los dones y ministerios del Espíritu Santo son otorgados por Dios a hombres y mujeres para servir, edificar y fortalecer a la Iglesia.",
+    "Creemos y afirmamos el bautismo en el Espíritu Santo, así como su llenura, unción y poder, para vivir y servir conforme a la voluntad de Dios."
+  ];
+
+  const equipoPastoral = [
+    "Patricio Gallardo", "Natalia Olivares y César Muñoz", "Carolina Soto y Cristian Andaur",
+    "Marcos Vega y Geraldine Abarca", "Marcelo Flores y Miryam Henríquez", "Alejandro Geyssel"
+  ];
+
+  return (
+    <div className="flex flex-col min-h-screen bg-eden-cream text-eden-black pt-32 font-sans">
+      
+      <section className="py-20 px-6">
+        <div className="container mx-auto px-6 max-w-5xl text-center relative overflow-hidden p-12 md:p-20 bg-[#F1EFEA] border border-eden-stone/40">
+          
+          <div className="absolute inset-0 z-0 select-none pointer-events-none">
+            {/* Eliminamos el onError y agregamos text-transparent */}
+            <Image
+              src={urlFondo}
+              alt=""
+              fill
+              sizes="(max-width: 1024px) 100vw, 1024px"
+              className="object-cover opacity-20 mix-blend-multiply"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#F1EFEA]/80 to-[#F1EFEA]" />
+          </div>
+
+          <div className="relative z-10">
+            <span className="text-xs font-bold tracking-[0.25em] uppercase text-eden-muted mb-6 block">Nuestra Identidad</span>
+            <h1 className="font-serif text-6xl md:text-8xl tracking-tighter leading-[0.95] mb-8">Nuestra <br/> Historia.</h1>
+            <p className="text-lg md:text-xl text-eden-muted font-light leading-relaxed max-w-2xl mx-auto">
+              Conoce el corazón detrás de nuestra casa. Lo que nos mueve, lo que creemos y el equipo que sirve a nuestra comunidad con amor.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="py-24 bg-eden-white border-y border-eden-stone/60">
+        <div className="container mx-auto px-6 max-w-7xl">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-16 md:gap-24">
+            <div className="space-y-6">
+              <div className="w-12 h-12 flex items-center justify-center border border-eden-stone rounded-full mb-8">
+                <Heart size={20} className="text-eden-black" strokeWidth={1.5} />
+              </div>
+              <h2 className="font-serif text-4xl md:text-5xl tracking-tight">Visión</h2>
+              <p className="text-lg md:text-xl font-light text-eden-muted leading-relaxed">
+                Somos una iglesia de personas que se aman, que bendicen familias e influyen comunidades con el mensaje de Jesús.
+              </p>
+            </div>
+            <div className="space-y-6">
+              <div className="w-12 h-12 flex items-center justify-center border border-eden-stone rounded-full mb-8">
+                <Target size={20} className="text-eden-black" strokeWidth={1.5} />
+              </div>
+              <h2 className="font-serif text-4xl md:text-5xl tracking-tight">Misión</h2>
+              <div className="text-lg font-light text-eden-muted leading-relaxed space-y-4">
+                <p><strong>Alcanzar</strong> a familias y personas que no han tenido una verdadera relación con Cristo.</p>
+                <p><strong>Restaurando</strong> el plan original de Dios en sus vidas.</p>
+                <p><strong>Consolidando</strong> la vida espiritual de cada integrante.</p>
+                <p><strong>Sirviendo</strong> al prójimo por amor a Dios.</p>
+                <p><strong>E influyendo</strong> en nuestras comunidades a través de lo que Dios ha hecho en nuestras vidas.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="py-32 bg-eden-black text-eden-white">
+        <div className="container mx-auto px-6 max-w-7xl">
+          <div className="max-w-3xl mb-20">
+            <h2 className="font-serif text-5xl md:text-7xl tracking-tight mb-8">En qué creemos.</h2>
+            <p className="text-lg md:text-xl font-light text-eden-stone leading-relaxed">
+              En Mires creemos que la fe tiene el poder de transformar vidas, fortalecer familias y generar un impacto positivo en la comunidad.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-10">
+            {creencias.map((creencia, index) => (
+              <div key={index} className="flex items-start gap-4 border-t border-eden-stone/30 pt-6">
+                <Check size={20} className="text-eden-stone shrink-0 mt-1" strokeWidth={2} />
+                <p className="text-sm md:text-base font-light text-eden-stone leading-relaxed">{creencia}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="py-32 bg-eden-cream">
+        <div className="container mx-auto px-6 max-w-6xl">
+          <div className="flex flex-col md:flex-row justify-between items-start gap-16 border-t border-eden-stone pt-16">
+            <div className="md:w-1/3">
+              <div className="flex items-center gap-4 mb-6">
+                <Users size={24} className="text-eden-black" strokeWidth={1.5} />
+                <h2 className="font-serif text-4xl md:text-5xl tracking-tight">Equipo Pastoral</h2>
+              </div>
+            </div>
+            <div className="md:w-2/3 w-full space-y-16">
+              <div>
+                <span className="text-xs font-bold tracking-[0.2em] uppercase text-eden-muted mb-4 block border-b border-eden-stone pb-2">Pastores Principales</span>
+                <h3 className="font-serif text-3xl md:text-4xl text-eden-black">Marcelo Pino y Ester Gallardo</h3>
+              </div>
+              <div>
+                <span className="text-xs font-bold tracking-[0.2em] uppercase text-eden-muted mb-4 block border-b border-eden-stone pb-2">Equipo Pastoral</span>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-12">
+                  {equipoPastoral.map((pastor, index) => (
+                    <li key={index} className="font-sans text-lg font-light text-eden-black">{pastor}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/sermones/page.tsx
+======================================================================
+
+import Image from "next/image";
+
+interface YouTubeVideo {
+  id: { videoId: string };
+  snippet: {
+    title: string;
+    publishedAt: string;
+    thumbnails: {
+      high: { url: string };
+    };
+  };
+}
+
+async function getVideos(): Promise<YouTubeVideo[]> {
+  const apiKey = process.env.YOUTUBE_API_KEY;
+  const channelId = process.env.YOUTUBE_CHANNEL_ID;
+
+  if (!apiKey || !channelId) return [];
+
+  const url = `https://www.googleapis.com/youtube/v3/search?key=${apiKey}&channelId=${channelId}&part=snippet,id&order=date&maxResults=6&type=video`;
+
+  try {
+    const response = await fetch(url, { next: { revalidate: 3600 } });
+    if (!response.ok) return [];
+
+    const data = (await response.json()) as { items?: YouTubeVideo[] };
+    return data.items ?? [];
+  } catch (error) {
+    console.error("Error al obtener videos de YouTube:", error);
+    return [];
+  }
+}
+
+export const metadata = { title: "Mensajes | MIRES" };
+
+export default async function SermonesPage() {
+  const videos = await getVideos();
+
+  return (
+    <div className="min-h-screen bg-eden-cream pt-32 text-eden-black">
+      <section className="section-space px-6">
+        <div className="site-container max-w-5xl text-center fade-in-up">
+          <span className="mb-6 block text-xs font-bold uppercase tracking-[0.25em] text-eden-black/70">Mensajes</span>
+          <h1 className="page-title mb-8">Escucha <br /> Su Palabra.</h1>
+          <p className="page-description mx-auto font-light text-eden-muted">
+            Explora nuestras enseñanzas más recientes. Encuentra dirección, paz y propósito para tu vida diaria.
+          </p>
+        </div>
+      </section>
+
+      <section className="section-space border-t border-eden-stone bg-eden-white">
+        <div className="site-container">
+          {!videos.length ? (
+            <p role="status" className="border border-eden-stone p-12 text-center text-sm text-eden-muted">
+              No fue posible cargar los mensajes en este momento. Puedes visitar nuestro canal de YouTube directamente.
+            </p>
+          ) : (
+            <ul className="grid grid-cols-1 gap-12 md:grid-cols-2 lg:grid-cols-3">
+              {videos.map((video) => (
+                <li key={video.id.videoId}>
+                  <a
+                    href={`https://www.youtube.com/watch?v=${video.id.videoId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group block"
+                  >
+                    <div className="relative mb-6 aspect-video w-full overflow-hidden bg-eden-black">
+                      <Image
+                        src={video.snippet.thumbnails.high.url}
+                        alt=""
+                        fill
+                        sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        className="object-cover grayscale transition-all duration-700 group-hover:grayscale-0"
+                      />
+                    </div>
+                    <h2 className="mb-2 line-clamp-2 font-serif text-xl text-eden-black">{video.snippet.title}</h2>
+                    <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-eden-black/70">
+                      <time dateTime={video.snippet.publishedAt}>
+                        {new Intl.DateTimeFormat("es-CL", { dateStyle: "long", timeZone: "America/Santiago" }).format(new Date(video.snippet.publishedAt))}
+                      </time>
+                    </p>
+                    <span className="sr-only">Se abre en una pestaña nueva</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/soy-nuevo/FormularioVisita.tsx
+======================================================================
+
+"use client";
+
+import { useState } from "react";
+import { CheckCircle2, Loader2, Send } from "lucide-react";
+import { registrarVisitante } from "./actions";
+
+interface Sede {
+  id: string;
+  nombre: string;
+}
+
+export default function FormularioVisita({ sedes }: { sedes: Sede[] }) {
+  const [isPending, setIsPending] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  async function handleSubmit(formData: FormData) {
+    setIsPending(true);
+    setErrorMessage("");
+
+    try {
+      const result = await registrarVisitante(formData);
+
+      if (!result.success) {
+        setErrorMessage(result.error ?? "No fue posible enviar tus datos.");
+        return;
+      }
+
+      setIsSuccess(true);
+    } catch {
+      setErrorMessage("Ocurrió un problema de conexión. Intenta nuevamente.");
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  if (isSuccess) {
+    return (
+      <div role="status" className="flex flex-col items-center border border-eden-stone/60 bg-eden-white p-8 text-center shadow-sm md:p-10">
+        <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-700">
+          <CheckCircle2 aria-hidden="true" size={32} />
+        </div>
+        <h2 className="mb-2 font-serif text-2xl font-bold text-eden-black">¡Datos enviados!</h2>
+        <p className="text-eden-muted">
+          Nos alegra mucho que decidas visitarnos. Uno de nuestros coordinadores te escribirá pronto por WhatsApp.
+        </p>
+      </div>
+    );
+  }
+
+  const fieldClass = "w-full border border-eden-stone/60 bg-eden-cream px-4 py-3 text-eden-black outline-none transition-colors focus:border-eden-black focus:ring-1 focus:ring-eden-black";
+  const labelClass = "mb-1 block text-sm font-medium text-eden-black";
+
+  return (
+    <div className="border border-eden-stone/60 bg-eden-white p-8 shadow-sm md:p-10">
+      <h2 className="mb-2 font-serif text-3xl text-eden-black">Déjanos tus datos</h2>
+      <p className="mb-8 text-sm font-light leading-relaxed text-eden-muted">
+        Nos encantaría saludarte, enviarte información y ayudarte en tus primeros pasos.
+      </p>
+
+      <form action={handleSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="visita-nombre" className={labelClass}>Nombre</label>
+            <input id="visita-nombre" type="text" name="nombre" autoComplete="given-name" maxLength={80} className={fieldClass} placeholder="Tu nombre" required />
+          </div>
+          <div>
+            <label htmlFor="visita-apellido" className={labelClass}>Apellido</label>
+            <input id="visita-apellido" type="text" name="apellido" autoComplete="family-name" maxLength={80} className={fieldClass} placeholder="Tu apellido" />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="visita-whatsapp" className={labelClass}>WhatsApp</label>
+          <input id="visita-whatsapp" type="tel" name="whatsapp" autoComplete="tel" inputMode="tel" maxLength={30} className={fieldClass} placeholder="+56 9 1234 5678" required />
+        </div>
+
+        <div>
+          <label htmlFor="visita-sede" className={labelClass}>¿A qué sede te gustaría asistir?</label>
+          <select id="visita-sede" name="sede_id" className={fieldClass} required>
+            <option value="">Selecciona una opción</option>
+            {sedes.map((sede) => (
+              <option key={sede.id} value={sede.id}>{sede.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        {errorMessage && (
+          <p role="alert" aria-live="assertive" className="text-sm font-medium text-red-700">{errorMessage}</p>
+        )}
+
+        <button
+          type="submit"
+          disabled={isPending}
+          className="mt-4 flex w-full items-center justify-center gap-2 bg-eden-black px-6 py-4 text-sm font-bold text-eden-white transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-eden-muted disabled:translate-y-0 disabled:bg-eden-stone disabled:text-eden-muted"
+        >
+          {isPending ? <Loader2 aria-hidden="true" size={18} className="animate-spin" /> : <Send aria-hidden="true" size={18} />}
+          {isPending ? "Enviando..." : "Enviar mis datos"}
+        </button>
+
+        <p className="mt-4 text-center text-xs text-eden-black/70">
+          Tus datos están seguros con nosotros. No compartimos tu información.
+        </p>
+      </form>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/soy-nuevo/actions.ts
+======================================================================
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/utils/supabase/server";
+
+export async function registrarVisitante(formData: FormData) {
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const apellido = String(formData.get("apellido") ?? "").trim();
+  const whatsapp = String(formData.get("whatsapp") ?? "").trim();
+  const sedeId = String(formData.get("sede_id") ?? "").trim();
+
+  if (nombre.length < 2 || nombre.length > 80 || apellido.length > 80) {
+    return { success: false, error: "Revisa tu nombre y apellido." };
+  }
+
+  if (!/^[+\d][\d\s()-]{7,29}$/.test(whatsapp)) {
+    return { success: false, error: "Ingresa un número de WhatsApp válido." };
+  }
+
+  if (!sedeId) {
+    return { success: false, error: "Selecciona la sede que deseas visitar." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("visitantes").insert([
+    {
+      nombre,
+      apellido,
+      whatsapp,
+      sede_id: sedeId,
+    },
+  ]);
+
+  if (error) {
+    console.error("Error guardando visitante:", error);
+    return { success: false, error: "Hubo un error al enviar tus datos." };
+  }
+
+  revalidatePath("/soy-nuevo");
+  revalidatePath("/admin/visitantes");
+  return { success: true };
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/soy-nuevo/page.tsx
+======================================================================
+
+import { Clock, MapPin } from "lucide-react";
+import { createClient } from "@/utils/supabase/server";
+import FormularioVisita from "./FormularioVisita";
+
+export const metadata = { title: "Planifica tu Visita | mires" };
+
+export default async function SoyNuevoPage() {
+  const supabase = await createClient();
+  const { data: sedes } = await supabase.from("sedes").select("id, nombre, horarios, direccion").order("nombre");
+
+  return (
+    <div className="min-h-screen bg-eden-cream pt-32 text-eden-black">
+      <section className="section-space px-6">
+        <div className="site-container max-w-5xl text-center fade-in-up">
+          <span className="mb-6 block text-xs font-semibold uppercase tracking-[0.25em] text-eden-black/70">Bienvenido a casa</span>
+          <h1 className="page-title mb-8">Nos alegra <br /> que estés aquí.</h1>
+          <p className="page-description mx-auto font-light text-eden-muted">
+            Queremos que te sientas en familia desde el momento en que cruzas la puerta. Prepara tu visita este domingo.
+          </p>
+        </div>
+      </section>
+
+      <section className="section-space border-t border-eden-stone bg-eden-white">
+        <div className="site-container">
+          <div className="grid grid-cols-1 gap-20 lg:grid-cols-2">
+            <section aria-labelledby="nuestras-reuniones">
+              <h2 id="nuestras-reuniones" className="mb-12 font-serif text-4xl">Nuestras reuniones</h2>
+              <div className="space-y-12">
+                {sedes?.map((sede) => (
+                  <article key={sede.id} className="border-b border-eden-stone pb-8">
+                    <h3 className="mb-4 text-xl font-medium tracking-wide">{sede.nombre}</h3>
+                    <div className="space-y-3 text-sm font-light text-eden-muted">
+                      <p className="flex items-center gap-3"><Clock aria-hidden="true" size={16} className="text-eden-black" />{sede.horarios || "Horario por confirmar"}</p>
+                      <p className="flex items-start gap-3"><MapPin aria-hidden="true" size={16} className="mt-1 shrink-0 text-eden-black" /><span>{sede.direccion || "Dirección por confirmar"}</span></p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <div>
+              <FormularioVisita sedes={sedes ?? []} />
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/(public)/vive-mujer/page.tsx
+======================================================================
+
+import { Hammer } from 'lucide-react';
+import Link from 'next/link';
+
+export default function MinisterioEnConstruccion() {
+  return (
+    <article className="min-h-screen bg-[#F5F0E8] flex flex-col items-center justify-center p-6">
+      <div className="bg-white max-w-lg w-full rounded-3xl shadow-sm border border-gray-100 p-10 text-center">
+        <div className="flex justify-center mb-6">
+          <div className="w-20 h-20 bg-orange-50 rounded-full flex items-center justify-center text-[#E8863A]">
+            <Hammer size={40} />
+          </div>
+        </div>
+        <h1 className="text-3xl font-serif text-[#1A2E4A] font-bold mb-4">
+          Próximamente
+        </h1>
+        <p className="text-gray-600 font-sans mb-8 leading-relaxed">
+          Estamos construyendo este espacio para darte toda la información sobre este ministerio. ¡Vuelve muy pronto!
+        </p>
+        <Link 
+          href="/ministerios" 
+          className="inline-block bg-[#1A2E4A] text-white font-semibold px-8 py-3 rounded-xl hover:bg-[#0f1d30] transition-colors"
+        >
+          Volver a Ministerios
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/eventos/BotonEliminarEvento.tsx
+======================================================================
+
+"use client";
+
+import { Trash2 } from "lucide-react";
+
+export default function BotonEliminarEvento({ titulo }: { titulo: string }) {
+  return (
+    <button
+      type="submit"
+      aria-label={`Eliminar el evento ${titulo}`}
+      onClick={(event) => {
+        if (!window.confirm(`¿Seguro que deseas eliminar el evento ${titulo}?`)) {
+          event.preventDefault();
+        }
+      }}
+      className="rounded-full bg-red-50 p-2 text-red-600 transition-colors hover:text-red-700"
+    >
+      <Trash2 aria-hidden="true" size={16} />
+    </button>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/eventos/actions.ts
+======================================================================
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireAdmin } from "@/utils/auth/admin";
+import { chileLocalDateTimeToUtc } from "@/utils/date/chile";
+
+export async function crearEvento(formData: FormData) {
+  const { supabase } = await requireAdmin();
+
+  const titulo = String(formData.get("titulo") ?? "").trim();
+  const fechaLocal = String(formData.get("fecha") ?? "").trim();
+  const registroUrl = String(formData.get("registro_url") ?? "").trim();
+  const sedeId = String(formData.get("sede_id") ?? "").trim();
+  const fechaInterpretada = chileLocalDateTimeToUtc(fechaLocal);
+
+  if (!titulo || titulo.length > 160 || !fechaInterpretada) {
+    redirect("/admin/eventos?error=datos_invalidos");
+  }
+
+  if (registroUrl) {
+    try {
+      new URL(registroUrl);
+    } catch {
+      redirect("/admin/eventos?error=url_invalida");
+    }
+  }
+
+  const { error } = await supabase.from("eventos").insert([
+    {
+      titulo,
+      fecha: fechaInterpretada.toISOString(),
+      registro_url: registroUrl || null,
+      sede_id: sedeId || null,
+    },
+  ]);
+
+  if (error) {
+    console.error("Error al crear evento:", error);
+    redirect("/admin/eventos?error=guardar");
+  }
+
+  revalidatePath("/eventos");
+  revalidatePath("/admin/eventos");
+  redirect("/admin/eventos?success=creado");
+}
+
+export async function eliminarEvento(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = String(formData.get("id") ?? "").trim();
+
+  if (!id) redirect("/admin/eventos?error=datos_invalidos");
+
+  const { error } = await supabase.from("eventos").delete().eq("id", id);
+
+  if (error) {
+    console.error("Error al eliminar evento:", error);
+    redirect("/admin/eventos?error=eliminar");
+  }
+
+  revalidatePath("/eventos");
+  revalidatePath("/admin/eventos");
+  redirect("/admin/eventos?success=eliminado");
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/eventos/page.tsx
+======================================================================
+
+import Link from "next/link";
+import { CalendarIcon, PlusCircle } from "lucide-react";
+import { createClient } from "@/utils/supabase/server";
+import { formatChileDateTime } from "@/utils/date/chile";
+import { crearEvento, eliminarEvento } from "./actions";
+import BotonEliminarEvento from "./BotonEliminarEvento";
+
+export const metadata = {
+  title: "Gestión de Eventos | Admin mires",
+};
+
+export default async function AdminEventosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ success?: string; error?: string }>;
+}) {
+  const supabase = await createClient();
+  const params = await searchParams;
+
+  const [{ data: eventos }, { data: sedes }] = await Promise.all([
+    supabase
+      .from("eventos")
+      .select("*, sedes(nombre)")
+      .gte("fecha", new Date().toISOString())
+      .order("fecha", { ascending: true }),
+    supabase.from("sedes").select("id, nombre").order("nombre"),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-6xl p-8 font-sans md:p-12">
+      <header className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-center">
+        <div>
+          <h1 className="flex items-center gap-3 font-serif text-3xl font-bold text-gray-950">
+            <CalendarIcon aria-hidden="true" className="text-[#E8863A]" />
+            Cartelera de Eventos
+          </h1>
+          <p className="mt-2 text-gray-600">
+            Agrega o elimina actividades. Los cambios se reflejarán inmediatamente en la sección Eventos.
+          </p>
+        </div>
+        <Link
+          href="/admin"
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-500 transition-colors hover:text-[#1A2E4A]"
+        >
+          Volver al inicio
+        </Link>
+      </header>
+
+      {params.success && (
+        <p role="status" className="mb-8 rounded-xl border border-green-200 bg-green-50 p-4 text-sm font-medium text-green-700">
+          ✓ La operación se completó correctamente.
+        </p>
+      )}
+
+      {params.error && (
+        <p role="alert" className="mb-8 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
+          No fue posible completar la operación. Revisa los datos e intenta nuevamente.
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+        <div className="lg:col-span-1">
+          <div className="sticky top-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+            <h2 className="mb-6 flex items-center gap-2 font-serif text-xl font-bold text-[#1A2E4A]">
+              <PlusCircle aria-hidden="true" size={20} className="text-[#E8863A]" />
+              Nuevo evento
+            </h2>
+
+            <form action={crearEvento} className="space-y-4">
+              <div>
+                <label htmlFor="evento-titulo" className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Título del evento
+                </label>
+                <input
+                  id="evento-titulo"
+                  type="text"
+                  name="titulo"
+                  maxLength={160}
+                  required
+                  placeholder="Ej: Noche de Adoración"
+                  className="w-full rounded-lg border border-gray-200 px-4 py-2.5 text-sm outline-none transition-all focus:border-transparent focus:ring-2 focus:ring-[#E8863A]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="evento-fecha" className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Fecha y hora
+                </label>
+                <input
+                  id="evento-fecha"
+                  type="datetime-local"
+                  name="fecha"
+                  required
+                  className="w-full rounded-lg border border-gray-200 px-4 py-2.5 text-sm outline-none transition-all focus:border-transparent focus:ring-2 focus:ring-[#E8863A]"
+                />
+                <p className="mt-2 text-xs text-gray-500">La hora se guardará usando la zona horaria de Chile.</p>
+              </div>
+
+              <div>
+                <label htmlFor="evento-sede" className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Sede
+                </label>
+                <select
+                  id="evento-sede"
+                  name="sede_id"
+                  className="w-full rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#E8863A]"
+                >
+                  <option value="">Selecciona una sede...</option>
+                  {sedes?.map((sede) => (
+                    <option key={sede.id} value={sede.id}>
+                      {sede.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="evento-registro" className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Enlace de registro (opcional)
+                </label>
+                <input
+                  id="evento-registro"
+                  type="url"
+                  name="registro_url"
+                  placeholder="https://forms.gle/..."
+                  className="w-full rounded-lg border border-gray-200 px-4 py-2.5 text-sm outline-none transition-all focus:border-transparent focus:ring-2 focus:ring-[#E8863A]"
+                />
+              </div>
+
+              <button type="submit" className="mt-2 w-full rounded-xl bg-[#1A2E4A] py-3 text-sm font-semibold text-white transition-colors hover:bg-[#0f1d30]">
+                Publicar evento
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <section className="space-y-4 lg:col-span-2" aria-labelledby="eventos-activos">
+          <h2 id="eventos-activos" className="mb-4 font-serif text-xl font-bold text-[#1A2E4A]">
+            Eventos activos
+          </h2>
+
+          {!eventos?.length ? (
+            <div className="rounded-2xl border border-gray-100 bg-white p-10 text-center text-sm text-gray-500">
+              No hay eventos futuros programados.
+            </div>
+          ) : (
+            <ul className="space-y-4">
+              {eventos.map((evento) => {
+                const nombreSede = Array.isArray(evento.sedes)
+                  ? evento.sedes[0]?.nombre
+                  : evento.sedes?.nombre;
+
+                return (
+                  <li key={evento.id} className="flex flex-col justify-between gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">{evento.titulo}</h3>
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-gray-500">
+                        <time dateTime={evento.fecha} className="rounded-md bg-gray-100 px-2 py-1">
+                          {formatChileDateTime(evento.fecha)}
+                        </time>
+                        {nombreSede && <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">{nombreSede}</span>}
+                      </div>
+                    </div>
+                    <form action={eliminarEvento}>
+                      <input type="hidden" name="id" value={evento.id} />
+                      <BotonEliminarEvento titulo={evento.titulo} />
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/layout.tsx
+======================================================================
+
+import { requireAdmin } from "@/utils/auth/admin";
+
+export default async function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  await requireAdmin();
+
+  return (
+    <>
+      <a
+        href="#contenido-admin"
+        className="fixed left-4 top-4 z-[100] -translate-y-24 bg-eden-black px-5 py-3 text-sm font-semibold text-eden-white transition-transform focus:translate-y-0"
+      >
+        Saltar al contenido
+      </a>
+      <div id="contenido-admin" tabIndex={-1} className="min-h-screen bg-eden-cream outline-none">
+        {children}
+      </div>
+    </>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/mensajes/page.tsx
+======================================================================
+
+import { createClient } from '@/utils/supabase/server';
+import { Users, Calendar as CalendarIcon, LogOut, Mail, Building, Clock } from 'lucide-react';
+import Link from 'next/link';
+
+
+export const metadata = {
+  title: "Bandeja de Entrada | Admin mires",
+};
+
+export const dynamic = 'force-dynamic';
+export default async function AdminMensajesPage() {
+  const supabase = await createClient();
+  
+  // Leemos los mensajes reales de la tabla mensajes_contacto que creamos en Supabase
+  const { data: mensajes } = await supabase
+    .from('mensajes_contacto')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  const formatearFecha = (fechaString: string) => {
+    return new Date(fechaString).toLocaleDateString('es-CL', {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex">
+      
+      {/* BARRA LATERAL DE NAVEGACIÓN */}
+      <aside className="w-64 bg-[#1A2E4A] text-white p-6 flex flex-col shrink-0">
+        <div className="mb-10">
+          <h2 className="text-2xl font-serif font-bold text-[#E8863A] tracking-tight">mires Admin</h2>
+          <p className="text-xs text-gray-400 mt-1 font-sans">Panel de Control Interno</p>
+        </div>
+        
+        <nav className="flex-1 space-y-2 font-sans">
+          <Link href="/admin" className="flex items-center gap-3 hover:bg-white/5 text-gray-300 hover:text-white px-4 py-3 rounded-xl transition-all">
+            <Users size={18} />
+            Nuevos Visitantes
+          </Link>
+          <Link href="/admin/mensajes" className="flex items-center gap-3 bg-white/10 text-white px-4 py-3 rounded-xl font-semibold transition-all">
+            <Mail size={18} className="text-[#E8863A]" />
+            Bandeja de Entrada
+          </Link>
+          <Link href="/admin/sedes" className="flex items-center gap-3 hover:bg-white/5 text-gray-300 hover:text-white px-4 py-3 rounded-xl transition-all">
+            <Building size={18} />
+            Gestión de Sedes
+          </Link>
+          <Link href="/admin/eventos" className="flex items-center gap-3 hover:bg-white/5 text-gray-300 hover:text-white px-4 py-3 rounded-xl transition-all">
+            <CalendarIcon size={18} />
+            Gestionar Eventos
+          </Link>
+        </nav>
+
+        <div className="pt-6 border-t border-white/10">
+          <Link href="/" className="flex items-center gap-3 text-gray-400 hover:text-white transition-colors font-sans px-4 py-2 text-sm">
+            <LogOut size={16} />
+            Volver a la Web
+          </Link>
+        </div>
+      </aside>
+
+      {/* CONTENIDO PRINCIPAL */}
+      <article className="flex-1 p-8 md:p-12 overflow-y-auto font-sans">
+        <header className="mb-8">
+          <h1 className="text-3xl font-serif font-bold text-gray-950">Bandeja de Entrada</h1>
+          <p className="text-gray-600 mt-2">
+            Preguntas, comentarios y peticiones enviados desde el formulario de la página de Contacto.
+          </p>
+        </header>
+
+        {/* LISTA DE MENSAJES ESTILO FEED */}
+        <div className="space-y-4 max-w-4xl">
+          {!mensajes || mensajes.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center text-gray-400 text-sm">
+              No hay mensajes nuevos en la bandeja de entrada.
+            </div>
+          ) : (
+            mensajes.map((msg) => (
+              <div key={msg.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 hover:shadow-md transition-shadow">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-50 pb-4 mb-4">
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-lg leading-tight">{msg.nombre}</h3>
+                    <p className="text-sm text-[#E8863A] font-medium mt-0.5">{msg.email}</p>
+                  </div>
+                  <span className="text-xs text-gray-400 bg-gray-100 px-3 py-1 rounded-full flex items-center gap-1 w-fit h-fit">
+                    <Clock size={12} /> {formatearFecha(msg.created_at)}
+                  </span>
+                </div>
+                <p className="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap">
+                  {msg.mensaje}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      </article>
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/ministerios/BotonEliminarMinisterio.tsx
+======================================================================
+
+"use client";
+
+import { Trash2 } from "lucide-react";
+
+export default function BotonEliminarMinisterio({ nombre }: { nombre: string }) {
+  return (
+    <button
+      type="submit"
+      aria-label={`Eliminar el ministerio ${nombre}`}
+      onClick={(event) => {
+        if (!window.confirm(`¿Seguro que deseas eliminar el ministerio ${nombre}?`)) {
+          event.preventDefault();
+        }
+      }}
+      className="rounded-full bg-red-50 p-2 text-red-600 transition-colors hover:text-red-700"
+    >
+      <Trash2 aria-hidden="true" size={16} />
+    </button>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/ministerios/actions.ts
+======================================================================
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireAdmin } from "@/utils/auth/admin";
+
+function getMinisterioPayload(formData: FormData) {
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const descripcionCorta = String(formData.get("descripcion_corta") ?? "").trim();
+  const icono = String(formData.get("icono") ?? "Heart").trim();
+  if (!nombre || nombre.length > 120 || descripcionCorta.length > 500) {
+    return null;
+  }
+
+  return {
+    nombre,
+    descripcion_corta: descripcionCorta,
+    icono,
+  };
+}
+
+function revalidateMinisterios() {
+  revalidatePath("/ministerios");
+  revalidatePath("/admin/ministerios");
+}
+
+export async function actualizarMinisterio(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = String(formData.get("id") ?? "").trim();
+  const payload = getMinisterioPayload(formData);
+
+  if (!id || !payload) redirect("/admin/ministerios?error=datos_invalidos");
+
+  const { error } = await supabase.from("ministerios").update(payload).eq("id", id);
+  if (error) {
+    console.error("Error al actualizar ministerio:", error);
+    redirect("/admin/ministerios?error=guardar");
+  }
+
+  revalidateMinisterios();
+  redirect("/admin/ministerios?success=actualizado");
+}
+
+export async function crearMinisterio(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const payload = getMinisterioPayload(formData);
+
+  if (!payload) redirect("/admin/ministerios?error=datos_invalidos");
+
+  const { error } = await supabase.from("ministerios").insert([payload]);
+  if (error) {
+    console.error("Error al crear ministerio:", error);
+    redirect("/admin/ministerios?error=guardar");
+  }
+
+  revalidateMinisterios();
+  redirect("/admin/ministerios?success=creado");
+}
+
+export async function eliminarMinisterio(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = String(formData.get("id") ?? "").trim();
+
+  if (!id) redirect("/admin/ministerios?error=datos_invalidos");
+
+  const { error } = await supabase.from("ministerios").delete().eq("id", id);
+  if (error) {
+    console.error("Error al eliminar ministerio:", error);
+    redirect("/admin/ministerios?error=eliminar");
+  }
+
+  revalidateMinisterios();
+  redirect("/admin/ministerios?success=eliminado");
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/ministerios/page.tsx
+======================================================================
+
+import { createClient } from '@/utils/supabase/server';
+import { actualizarMinisterio, crearMinisterio, eliminarMinisterio } from './actions';
+import { HeartHandshake, Save, PlusCircle } from 'lucide-react';
+import Link from 'next/link';
+import BotonEliminarMinisterio from './BotonEliminarMinisterio'
+
+export const metadata = {
+  title: "Gestión de Ministerios | Admin MIRES",
+};
+
+// Lista de íconos disponibles de lucide-react para los ministerios
+const iconosDisponibles = [
+  { valor: 'Heart', etiqueta: 'Corazón (Amor/Cuidado)' },
+  { valor: 'Users', etiqueta: 'Usuarios (Comunidad/Jóvenes)' },
+  { valor: 'Music', etiqueta: 'Música (Alabanza)' },
+  { valor: 'BookOpen', etiqueta: 'Libro (Enseñanza/Escuela)' },
+  { valor: 'Baby', etiqueta: 'Bebé (Kids/Infantil)' },
+  { valor: 'HandHeart', etiqueta: 'Mano con Corazón (Ayuda/Fundación)' },
+  { valor: 'Coffee', etiqueta: 'Café (Punto de Encuentro)' },
+];
+
+export default async function AdminMinisteriosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ success?: string; error?: string }>;
+}) {
+  const supabase = await createClient();
+  const params = await searchParams; // Blindaje Next.js 15
+
+  const { data: ministerios } = await supabase
+    .from('ministerios')
+    .select('*')
+    .order('nombre', { ascending: true });
+
+  return (
+    <div className="p-8 md:p-12 font-sans max-w-7xl mx-auto pt-32">
+      <header className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#E6E5E1] pb-6">
+        <div>
+          <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#737373] mb-2 flex items-center gap-2">
+            <HeartHandshake size={14} /> Grupos de Conexión
+          </span>
+          <h1 className="text-3xl md:text-5xl font-serif font-bold text-gray-950 tracking-tight">
+            Gestión de Ministerios
+          </h1>
+          <p className="text-[#737373] font-light mt-4 text-sm max-w-xl">
+            Crea, edita o elimina los ministerios y áreas de servicio de la iglesia.
+          </p>
+        </div>
+        <Link href="/admin" className="text-sm font-semibold text-gray-500 hover:text-[#1A2E4A] transition-colors border border-gray-200 px-4 py-2 rounded-lg bg-white shrink-0">
+          Volver al Inicio
+        </Link>
+      </header>
+
+      {/* ALERTAS */}
+      {params?.success === 'creado' && (
+        <div className="mb-8 p-4 bg-green-50 border border-green-200 text-green-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Nuevo ministerio creado correctamente.</div>
+      )}
+      {params?.success === 'actualizado' && (
+        <div className="mb-8 p-4 bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Ministerio actualizado con éxito en la web.</div>
+      )}
+      {params?.success === 'eliminado' && (
+        <div role="status" className="mb-8 p-4 bg-red-50 border border-red-200 text-red-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Ministerio eliminado permanentemente.</div>
+      )}
+      {params?.error && (
+        <div role="alert" className="mb-8 p-4 bg-red-50 border border-red-200 text-red-800 text-sm font-medium text-center rounded-xl">No fue posible completar la operación. Revisa los datos e intenta nuevamente.</div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+        
+        {/* IZQUIERDA: CREAR MINISTERIO */}
+        <div className="xl:col-span-1">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 sticky top-6">
+            <h2 className="font-serif font-bold text-xl text-[#1A2E4A] mb-6 flex items-center gap-2">
+              <PlusCircle size={20} className="text-[#E8863A]" />
+              Nuevo Ministerio
+            </h2>
+            <form action={crearMinisterio} className="space-y-4">
+              <div>
+                <label htmlFor="nuevo-ministerio-nombre" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Nombre del Ministerio</label>
+                <input id="nuevo-ministerio-nombre" type="text" name="nombre" maxLength={120} required placeholder="Ej: Mires Kids" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <div>
+                <label htmlFor="nuevo-ministerio-descripcion" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Descripción Corta</label>
+                <textarea id="nuevo-ministerio-descripcion" name="descripcion_corta" rows={3} maxLength={500} required placeholder="Un espacio para que los niños conozcan a Dios..." className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6] resize-none"></textarea>
+              </div>
+              <div>
+                <label htmlFor="nuevo-ministerio-icono" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Ícono Referencial</label>
+                <select id="nuevo-ministerio-icono" name="icono" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" required>
+                  {iconosDisponibles.map(ico => <option key={ico.valor} value={ico.valor}>{ico.etiqueta}</option>)}
+                </select>
+              </div>
+              <button type="submit" className="w-full bg-[#0A0A0A] text-white font-semibold py-3.5 text-xs tracking-widest uppercase hover:bg-[#737373] transition-colors mt-6 rounded-lg">
+                Crear Ministerio
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* DERECHA: EDITAR MINISTERIOS */}
+        <div className="xl:col-span-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {ministerios?.length === 0 ? (
+               <p className="text-gray-500 text-sm">No hay ministerios creados aún.</p>
+            ) : (
+              ministerios?.map((min) => (
+                <div key={min.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden relative group">
+                  
+                  {/* Botón Eliminar Oculto hasta Hover */}
+                  <form action={eliminarMinisterio} className="absolute right-4 top-4 z-10 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                    <input type="hidden" name="id" value={min.id} />
+                    <BotonEliminarMinisterio nombre={min.nombre} />
+
+                  </form>
+
+                  <div className="bg-[#F9F8F6] p-5 border-b border-gray-100 pr-14">
+                    <h2 className="font-serif font-bold text-xl text-[#0A0A0A] truncate">{min.nombre}</h2>
+                  </div>
+                
+                  <form action={actualizarMinisterio} className="p-6 space-y-5">
+                    <input type="hidden" name="id" value={min.id} />
+                    
+                    <div>
+                      <label htmlFor={`ministerio-nombre-${min.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 block">Nombre</label>
+                      <input id={`ministerio-nombre-${min.id}`} type="text" name="nombre" maxLength={120} defaultValue={min.nombre} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" required />
+                    </div>
+
+                    <div>
+                      <label htmlFor={`ministerio-descripcion-${min.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 block">Descripción</label>
+                      <textarea id={`ministerio-descripcion-${min.id}`} name="descripcion_corta" maxLength={500} rows={3} defaultValue={min.descripcion_corta} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors resize-none" required></textarea>
+                    </div>
+
+                    <div>
+                      <label htmlFor={`ministerio-icono-${min.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 block">Ícono</label>
+                      <select id={`ministerio-icono-${min.id}`} name="icono" defaultValue={min.icono || 'Heart'} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors">
+                        {iconosDisponibles.map(ico => <option key={ico.valor} value={ico.valor}>{ico.etiqueta}</option>)}
+                      </select>
+                    </div>
+
+                    <div className="pt-4">
+                      <button type="submit" className="w-full bg-white border border-[#E6E5E1] text-[#0A0A0A] font-semibold py-3 text-xs tracking-widest uppercase hover:border-[#0A0A0A] transition-colors flex items-center justify-center gap-2 rounded-lg">
+                        <Save size={16} strokeWidth={1.5} /> Actualizar
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/multimedia/FormularioMultimedia.tsx
+======================================================================
+
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Image as ImageIcon, Loader2, Upload } from "lucide-react";
+
+interface CardCargaProps {
+  seccion: string;
+  titulo: string;
+  descripcion: string;
+}
+
+type UploadResponse = {
+  status?: string;
+  seccion?: string;
+  message?: string;
+};
+
+function FilaCargaMultimedia({ seccion, titulo, descripcion }: CardCargaProps) {
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [isPending, setIsPending] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const router = useRouter();
+  const inputId = `imagen-${seccion}`;
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = event.target.files?.[0] ?? null;
+    setErrorMessage("");
+
+    if (selectedFile && selectedFile.type !== "image/png") {
+      setArchivo(null);
+      setErrorMessage("Selecciona una imagen PNG.");
+      event.target.value = "";
+      return;
+    }
+
+    if (selectedFile && selectedFile.size > 5 * 1024 * 1024) {
+      setArchivo(null);
+      setErrorMessage("La imagen no puede superar los 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setArchivo(selectedFile);
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!archivo) return;
+
+    setIsPending(true);
+    setErrorMessage("");
+
+    const formData = new FormData();
+    formData.append("seccion", seccion);
+    formData.append("imagen", archivo);
+
+    try {
+      const response = await fetch("/api/multimedia", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = (await response.json()) as UploadResponse;
+
+      if (response.ok && data.status === "success") {
+        setArchivo(null);
+        router.push(`/admin/multimedia?success=true&actualizado=${encodeURIComponent(data.seccion ?? seccion)}`);
+        router.refresh();
+        return;
+      }
+
+      setErrorMessage(data.message ?? "No fue posible cargar la imagen.");
+    } catch {
+      setErrorMessage("Ocurrió un error de conexión. Intenta nuevamente.");
+    } finally {
+      setIsPending(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col justify-between gap-6 border border-[#E6E5E1] bg-white p-6 text-left transition-colors hover:border-[#0A0A0A] md:flex-row md:items-center"
+    >
+      <div className="flex max-w-md items-start gap-4">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center border border-[#E6E5E1] bg-[#F9F8F6] text-[#0A0A0A]">
+          <ImageIcon aria-hidden="true" size={20} strokeWidth={1.5} />
+        </div>
+        <div>
+          <h3 className="mb-1 font-serif text-lg text-[#0A0A0A]">{titulo}</h3>
+          <p className="text-xs font-light leading-relaxed text-[#737373]">{descripcion}</p>
+          {errorMessage && (
+            <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+              {errorMessage}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex w-full shrink-0 flex-col items-stretch gap-4 sm:flex-row sm:items-center md:w-auto">
+        <div className="min-w-[120px] text-center sm:text-right">
+          <label
+            htmlFor={inputId}
+            className="inline-block cursor-pointer border-b border-[#0A0A0A] pb-0.5 text-xs font-semibold uppercase tracking-widest text-[#0A0A0A] transition-colors hover:text-[#737373]"
+          >
+            {archivo ? "Cambiar archivo" : "Seleccionar PNG"}
+          </label>
+          <input
+            id={inputId}
+            type="file"
+            accept="image/png"
+            className="sr-only"
+            onChange={handleFileChange}
+          />
+          {archivo && (
+            <p className="mt-1 flex items-center justify-center gap-1 text-xs font-medium text-green-700 sm:justify-end">
+              <CheckCircle2 aria-hidden="true" size={12} /> Adjunto
+            </p>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          disabled={isPending || !archivo}
+          className="flex items-center justify-center gap-2 bg-[#0A0A0A] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] text-white transition-colors hover:bg-[#737373] disabled:bg-[#E6E5E1] disabled:text-[#737373]"
+        >
+          {isPending ? "Subiendo" : "Cargar"}
+          {isPending ? (
+            <Loader2 aria-hidden="true" size={12} className="animate-spin" />
+          ) : (
+            <Upload aria-hidden="true" size={12} />
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export default function FormularioMultimedia() {
+  return (
+    <div className="w-full space-y-6">
+      <FilaCargaMultimedia seccion="hero" titulo="Portada Principal (Landing Hero)" descripcion="Fotografía a pantalla completa regulada por opacidad para la primera sección de inicio de la web." />
+      <FilaCargaMultimedia seccion="soy-nuevo" titulo="Fondo Geométrico: Soy Nuevo" descripcion="Aplica una textura multimedia sobre el contenedor del formulario Déjanos tus datos." />
+      <FilaCargaMultimedia seccion="ministerios" titulo="Fondo Geométrico: Ministerios" descripcion="Inyecta una fotografía sutil sobre el bloque de cabecera principal de la cartelera de Ministerios." />
+      <FilaCargaMultimedia seccion="quienes-somos" titulo="Fondo Geométrico: Quiénes Somos" descripcion="Establece la imagen corporativa o pastoral difuminada sobre el bloque introductorio." />
+    </div>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/multimedia/page.tsx
+======================================================================
+
+import Link from 'next/link';
+import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
+import FormularioMultimedia from './FormularioMultimedia';
+
+export const metadata = {
+  title: "Gestión Multimedia | Admin MIRES",
+};
+
+export default async function AdminMultimediaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ success?: string, error?: string, actualizado?: string, detalle?: string }>;
+}) {
+  const params = await searchParams;
+
+  return (
+    <div className="min-h-screen bg-[#F9F8F6] text-[#0A0A0A] p-8 md:p-12 font-sans max-w-5xl mx-auto pt-32">
+      
+      <header className="mb-12 flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[#E6E5E1]">
+        {/* ... (Cabecera intacta) ... */}
+        <div>
+          <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#737373] mb-2 flex items-center gap-2">
+            <ImageIcon size={14} /> CMS Panel
+          </span>
+          <h1 className="font-serif text-4xl md:text-5xl tracking-tight">Archivo Multimedia</h1>
+        </div>
+        <Link href="/admin" className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-[#737373] hover:text-[#0A0A0A] transition-colors shrink-0">
+          <ArrowLeft size={14} /> Volver al Inicio
+        </Link>
+      </header>
+
+      {/* ALERTAS */}
+      {params?.success && (
+        <div className="mb-10 p-5 bg-green-50 border border-green-200 text-green-800 text-xs font-semibold tracking-wide uppercase text-center">
+          ✓ La imagen para la sección {params.actualizado} fue actualizada con éxito.
+        </div>
+      )}
+
+      {params?.error === 'falla_servidor' && (
+        <div className="mb-10 p-6 bg-red-50 border-l-4 border-red-600 flex flex-col gap-2">
+          <span className="font-bold text-red-800 text-sm uppercase tracking-widest">⚠ Error al subir archivo</span>
+          <span className="font-mono text-xs text-red-600 bg-red-100 p-2 rounded-sm mt-1">
+            Motivo de Supabase: {params.detalle || 'Error desconocido del servidor.'}
+          </span>
+        </div>
+      )}
+
+      <div className="bg-white p-8 border border-[#E6E5E1] shadow-sm">
+        <h2 className="font-serif text-2xl tracking-tight mb-8 border-b border-[#E6E5E1] pb-4">Fondos y Texturas</h2>
+        <FormularioMultimedia />
+      </div>
+
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/page.tsx
+======================================================================
+
+import Link from 'next/link';
+import { 
+  Calendar, 
+  Users, 
+  MapPin, 
+  Image as ImageIcon, 
+  HeartHandshake, 
+  ArrowRight,
+  LayoutDashboard
+} from 'lucide-react';
+
+export const metadata = {
+  title: "Panel de Administración | MIRES",
+};
+
+export default function AdminDashboardPage() {
+  const modulos = [
+    { 
+      nombre: "Nuevos Visitantes", 
+      descripcion: "Revisa la base de datos de las personas que llenaron el formulario 'Soy Nuevo'.", 
+      icono: Users, 
+      href: "/admin/visitantes" 
+    },
+    { 
+      nombre: "Gestión de Eventos", 
+      descripcion: "Agrega, edita o elimina actividades del calendario de la iglesia.", 
+      icono: Calendar, 
+      href: "/admin/eventos" 
+    },
+    { 
+      nombre: "Archivo Multimedia", 
+      descripcion: "Actualiza la fotografía de portada principal y otros recursos.", 
+      icono: ImageIcon, 
+      href: "/admin/multimedia" 
+    },
+    { 
+      nombre: "Ministerios", 
+      descripcion: "Administra los grupos de conexión y la información de cada ministerio.", 
+      icono: HeartHandshake, 
+      href: "/admin/ministerios" 
+    },
+    { 
+      nombre: "Sedes y Horarios", 
+      descripcion: "Actualiza las direcciones, enlaces de mapas y horarios de reuniones.", 
+      icono: MapPin, 
+      href: "/admin/sedes" 
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F9F8F6] text-[#0A0A0A] p-8 md:p-12 font-sans pt-32">
+      <div className="max-w-6xl mx-auto">
+        
+        {/* CABECERA DEL PANEL */}
+        <header className="mb-16 border-b border-[#E6E5E1] pb-8">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-12 h-12 bg-[#0A0A0A] flex items-center justify-center text-white rounded-none">
+              <LayoutDashboard size={24} strokeWidth={1.5} />
+            </div>
+            <div>
+              <span className="text-xs font-bold tracking-[0.2em] uppercase text-[#737373] block mb-1">
+                Workspace Privado
+              </span>
+              <h1 className="font-serif text-4xl md:text-5xl tracking-tight">
+                Centro de Mando MIRES
+              </h1>
+            </div>
+          </div>
+          <p className="text-[#737373] font-light mt-4 max-w-2xl text-sm md:text-base">
+            Bienvenido al panel de administración. Selecciona el módulo que deseas gestionar para mantener la plataforma web actualizada en tiempo real.
+          </p>
+        </header>
+
+        {/* GRID DE MÓDULOS */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {modulos.map((modulo, index) => {
+            const Icono = modulo.icono;
+            return (
+              <Link 
+                key={index} 
+                href={modulo.href}
+                className="group bg-white border border-[#E6E5E1] p-8 hover:border-[#0A0A0A] transition-colors duration-300 flex flex-col justify-between min-h-[240px]"
+              >
+                <div>
+                  <div className="w-10 h-10 bg-[#F9F8F6] flex items-center justify-center mb-6 text-[#0A0A0A] group-hover:scale-110 transition-transform duration-300">
+                    <Icono size={20} strokeWidth={1.5} />
+                  </div>
+                  <h2 className="font-serif text-2xl mb-3 text-[#0A0A0A]">
+                    {modulo.nombre}
+                  </h2>
+                  <p className="font-sans text-xs font-light text-[#737373] leading-relaxed">
+                    {modulo.descripcion}
+                  </p>
+                </div>
+                <div className="mt-8 flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-[#0A0A0A]">
+                  Gestionar <ArrowRight size={14} className="group-hover:translate-x-2 transition-transform duration-300" />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/sedes/BotonEliminarSede.tsx
+======================================================================
+
+"use client";
+
+import { Trash2 } from "lucide-react";
+
+export default function BotonEliminarSede({ nombre }: { nombre: string }) {
+  return (
+    <button
+      type="submit"
+      aria-label={`Eliminar la sede ${nombre}`}
+      onClick={(event) => {
+        if (!window.confirm(`¿Seguro que deseas eliminar la sede ${nombre}?`)) {
+          event.preventDefault();
+        }
+      }}
+      className="rounded-full bg-red-50 p-2 text-red-600 transition-colors hover:text-red-700"
+    >
+      <Trash2 aria-hidden="true" size={16} />
+    </button>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/sedes/actions.ts
+======================================================================
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireAdmin } from "@/utils/auth/admin";
+
+type SedePayload = {
+  nombre: string;
+  direccion: string;
+  horarios: string;
+  whatsapp: string;
+  map_url?: string;
+};
+
+function getSedePayload(formData: FormData): SedePayload | null {
+  const nombre = String(formData.get("nombre") ?? "").trim();
+  const direccion = String(formData.get("direccion") ?? "").trim();
+  const horarios = String(formData.get("horarios") ?? "").trim();
+  const whatsapp = String(formData.get("whatsapp") ?? "").trim();
+  const mapUrl = String(formData.get("map_url") ?? "").trim();
+
+  if (!nombre || nombre.length > 120) return null;
+
+  if (mapUrl || whatsapp) {
+    try {
+      if (mapUrl) new URL(mapUrl);
+      if (whatsapp) new URL(whatsapp);
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    nombre,
+    direccion,
+    horarios,
+    whatsapp,
+    ...(mapUrl ? { map_url: mapUrl } : {}),
+  };
+}
+
+function revalidateSedes() {
+  revalidatePath("/");
+  revalidatePath("/soy-nuevo");
+  revalidatePath("/contacto");
+  revalidatePath("/admin/sedes");
+}
+
+export async function actualizarSede(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = String(formData.get("id") ?? "").trim();
+  const payload = getSedePayload(formData);
+
+  if (!id || !payload) redirect("/admin/sedes?error=datos_invalidos");
+
+  const { error } = await supabase.from("sedes").update(payload).eq("id", id);
+  if (error) {
+    console.error("Error al actualizar sede:", error);
+    redirect("/admin/sedes?error=guardar");
+  }
+
+  revalidateSedes();
+  redirect("/admin/sedes?success=actualizado");
+}
+
+export async function crearSede(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const payload = getSedePayload(formData);
+
+  if (!payload) redirect("/admin/sedes?error=datos_invalidos");
+
+  const { error } = await supabase.from("sedes").insert([payload]);
+  if (error) {
+    console.error("Error al crear sede:", error);
+    redirect("/admin/sedes?error=guardar");
+  }
+
+  revalidateSedes();
+  redirect("/admin/sedes?success=creado");
+}
+
+export async function eliminarSede(formData: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = String(formData.get("id") ?? "").trim();
+
+  if (!id) redirect("/admin/sedes?error=datos_invalidos");
+
+  const { error } = await supabase.from("sedes").delete().eq("id", id);
+  if (error) {
+    console.error("Error al eliminar sede:", error);
+    redirect("/admin/sedes?error=eliminar");
+  }
+
+  revalidateSedes();
+  redirect("/admin/sedes?success=eliminado");
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/sedes/page.tsx
+======================================================================
+
+import { createClient } from '@/utils/supabase/server';
+import { actualizarSede, crearSede, eliminarSede } from './actions';
+import { Building, Save, MapPin, Clock, Phone, PlusCircle, Map as MapIcon } from 'lucide-react';
+import Link from 'next/link';
+import BotonEliminarSede from '@/app/admin/sedes/BotonEliminarSede';
+
+export const metadata = {
+  title: "Gestión de Sedes | Admin MIRES",
+};
+
+// Blindaje Next.js 15: searchParams como Promesa
+export default async function AdminSedesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ success?: string; error?: string }>;
+}) {
+  const supabase = await createClient();
+  // Resolviendo la promesa asíncrona (Esto elimina el Error 500)
+  const params = await searchParams;
+
+  const { data: sedes } = await supabase
+    .from('sedes')
+    .select('*')
+    .order('created_at', { ascending: true });
+
+  return (
+    <div className="p-8 md:p-12 font-sans max-w-7xl mx-auto pt-32">
+      <header className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#E6E5E1] pb-6">
+        <div>
+          <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#737373] mb-2 flex items-center gap-2">
+            <Building size={14} /> Red de Congregaciones
+          </span>
+          <h1 className="text-3xl md:text-5xl font-serif font-bold text-gray-950 tracking-tight">
+            Gestión de Sedes
+          </h1>
+          <p className="text-[#737373] font-light mt-4 text-sm max-w-xl">
+            Agrega nuevas sedes al sistema o actualiza los horarios y direcciones de las existentes.
+          </p>
+        </div>
+        <Link href="/admin" className="text-sm font-semibold text-gray-500 hover:text-[#1A2E4A] transition-colors border border-gray-200 px-4 py-2 rounded-lg bg-white shrink-0">
+          Volver al Inicio
+        </Link>
+      </header>
+
+      {/* ALERTAS DE ÉXITO */}
+      {params?.success === 'creado' && (
+        <div className="mb-8 p-4 bg-green-50 border border-green-200 text-green-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Nueva sede agregada correctamente al sistema.</div>
+      )}
+      {params?.success === 'actualizado' && (
+        <div className="mb-8 p-4 bg-blue-50 border border-blue-200 text-blue-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Los datos de la sede se actualizaron en vivo.</div>
+      )}
+      {params?.success === 'eliminado' && (
+        <div role="status" className="mb-8 p-4 bg-red-50 border border-red-200 text-red-800 text-xs font-semibold tracking-wide uppercase text-center rounded-xl">✓ Sede eliminada permanentemente del sistema.</div>
+      )}
+      {params?.error && (
+        <div role="alert" className="mb-8 p-4 bg-red-50 border border-red-200 text-red-800 text-sm font-medium text-center rounded-xl">No fue posible completar la operación. Revisa los datos e intenta nuevamente.</div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+        
+        {/* COLUMNA IZQUIERDA: AGREGAR NUEVA SEDE */}
+        <div className="xl:col-span-1">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 sticky top-6">
+            <h2 className="font-serif font-bold text-xl text-[#1A2E4A] mb-6 flex items-center gap-2">
+              <PlusCircle size={20} className="text-[#E8863A]" />
+              Agregar Nueva Sede
+            </h2>
+            <form action={crearSede} className="space-y-4">
+              <div>
+                <label htmlFor="nueva-sede-nombre" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Nombre Público</label>
+                <input id="nueva-sede-nombre" type="text" name="nombre" required placeholder="Ej: Mires La Florida" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <div>
+                <label htmlFor="nueva-sede-direccion" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Dirección</label>
+                <input id="nueva-sede-direccion" type="text" name="direccion" placeholder="Calle Ejemplo 123" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <div>
+                <label htmlFor="nueva-sede-horarios" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">Horarios</label>
+                <input id="nueva-sede-horarios" type="text" name="horarios" placeholder="Domingos 10:00 AM" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <div>
+                <label htmlFor="nueva-sede-whatsapp" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">WhatsApp</label>
+                <input id="nueva-sede-whatsapp" type="url" name="whatsapp" placeholder="https://wa.me/56900000000" className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <div>
+                <label htmlFor="nueva-sede-mapa" className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2 block">URL Google Maps</label>
+                <input id="nueva-sede-mapa" type="url" name="map_url" placeholder="https://maps.app.goo.gl/..." className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-1 focus:ring-black outline-none text-sm bg-[#F9F8F6]" />
+              </div>
+              <button type="submit" className="w-full bg-[#0A0A0A] text-white font-semibold py-3.5 text-xs tracking-widest uppercase hover:bg-[#737373] transition-colors mt-6 rounded-lg">
+                Crear Congregación
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* COLUMNA DERECHA: EDITAR SEDES EXISTENTES */}
+        <div className="xl:col-span-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {sedes?.map((sede) => (
+              <div key={sede.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden relative group">
+                
+                {/* Botón Eliminar Oculto hasta hacer hover */}
+                <form action={eliminarSede} className="absolute right-4 top-4 z-10 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                  <input type="hidden" name="id" value={sede.id} />
+                  <BotonEliminarSede nombre={sede.nombre} />
+                </form>
+
+                <div className="bg-[#F9F8F6] p-5 border-b border-gray-100 pr-14">
+                  <h2 className="font-serif font-bold text-xl text-[#0A0A0A] truncate">{sede.nombre}</h2>
+                </div>
+              
+                <form action={actualizarSede} className="p-6 space-y-5">
+                  <input type="hidden" name="id" value={sede.id} />
+                  
+                  <div>
+                    <label htmlFor={`sede-nombre-${sede.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 block">Nombre</label>
+                    <input id={`sede-nombre-${sede.id}`} type="text" name="nombre" defaultValue={sede.nombre} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" required />
+                  </div>
+
+                  <div>
+                    <label htmlFor={`sede-direccion-${sede.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MapPin aria-hidden="true" size={12} /> Dirección</label>
+                    <input id={`sede-direccion-${sede.id}`} type="text" name="direccion" defaultValue={sede.direccion || ''} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" />
+                  </div>
+
+                  <div>
+                    <label htmlFor={`sede-horarios-${sede.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1"><Clock aria-hidden="true" size={12} /> Horarios</label>
+                    <input id={`sede-horarios-${sede.id}`} type="text" name="horarios" defaultValue={sede.horarios || ''} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor={`sede-whatsapp-${sede.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1"><Phone aria-hidden="true" size={12} /> WhatsApp</label>
+                      <input id={`sede-whatsapp-${sede.id}`} type="url" name="whatsapp" defaultValue={sede.whatsapp || ''} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" />
+                    </div>
+                    <div>
+                      <label htmlFor={`sede-mapa-${sede.id}`} className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1"><MapIcon aria-hidden="true" size={12} /> Google Maps</label>
+                      <input id={`sede-mapa-${sede.id}`} type="url" name="map_url" defaultValue={sede.map_url || ''} className="w-full border-b border-gray-200 focus:border-black py-2 outline-none text-sm text-[#0A0A0A] transition-colors" />
+                    </div>
+                  </div>
+
+                  <div className="pt-4">
+                    <button type="submit" className="w-full bg-white border border-[#E6E5E1] text-[#0A0A0A] font-semibold py-3 text-xs tracking-widest uppercase hover:border-[#0A0A0A] transition-colors flex items-center justify-center gap-2 rounded-lg">
+                      <Save size={16} strokeWidth={1.5} /> Actualizar
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ))}
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/admin/visitantes/page.tsx
+======================================================================
+
+import Link from 'next/link';
+import { createClient } from '@/utils/supabase/server';
+import { ArrowLeft, Users, Phone, MapPin, Calendar, ExternalLink } from 'lucide-react';
+
+export const metadata = {
+  title: "Nuevos Visitantes | Admin MIRES",
+};
+
+export default async function AdminVisitantesPage() {
+  const supabase = await createClient();
+
+  // Traemos los visitantes ordenados por los más recientes y conectamos con la tabla sedes
+  const { data: visitantes } = await supabase
+    .from('visitantes')
+    .select(`
+      *,
+      sedes ( nombre )
+    `)
+    .order('created_at', { ascending: false });
+
+  // Función para limpiar el número y generar link directo de WhatsApp
+  const generarLinkWhatsApp = (telefono: string) => {
+    const numeroLimpio = telefono.replace(/\D/g, ''); // Quita espacios y símbolos
+    return `https://wa.me/${numeroLimpio}`;
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F9F8F6] text-[#0A0A0A] p-8 md:p-12 font-sans max-w-6xl mx-auto pt-32">
+      
+      {/* CABECERA */}
+      <header className="mb-12 flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[#E6E5E1]">
+        <div>
+          <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#737373] mb-2 block flex items-center gap-2">
+            <Users size={14} /> CRM Consolidación
+          </span>
+          <h1 className="font-serif text-4xl md:text-5xl tracking-tight">
+            Nuevos Visitantes
+          </h1>
+          <p className="text-[#737373] font-light mt-4 text-sm max-w-xl">
+            Base de datos en tiempo real de las personas que planificaron su visita a través de la plataforma web.
+          </p>
+        </div>
+        <Link 
+          href="/admin" 
+          className="inline-flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-[#737373] hover:text-[#0A0A0A] transition-colors shrink-0"
+        >
+          <ArrowLeft size={14} /> Volver al Inicio
+        </Link>
+      </header>
+
+      {/* LISTA DE VISITANTES */}
+      <div className="bg-white border border-[#E6E5E1] shadow-sm">
+        
+        {/* Encabezado de Tabla (Visible solo en Desktop) */}
+        <div className="hidden md:grid grid-cols-12 gap-4 p-6 border-b border-[#E6E5E1] bg-[#F9F8F6] text-xs font-bold tracking-widest uppercase text-[#737373]">
+          <div className="col-span-3">Nombre Completo</div>
+          <div className="col-span-3">Sede de Interés</div>
+          <div className="col-span-3">Fecha de Registro</div>
+          <div className="col-span-3 text-right">Contacto</div>
+        </div>
+
+        {/* Filas de Datos */}
+        <div className="divide-y divide-[#E6E5E1]">
+          {visitantes && visitantes.length > 0 ? (
+            visitantes.map((visitante) => (
+              <div key={visitante.id} className="grid grid-cols-1 md:grid-cols-12 gap-4 p-6 items-center hover:bg-[#F9F8F6]/50 transition-colors">
+                
+                {/* Nombre */}
+                <div className="col-span-3">
+                  <span className="md:hidden text-[10px] font-bold tracking-widest uppercase text-[#737373] block mb-1">Nombre:</span>
+                  <p className="font-serif text-xl md:text-lg text-[#0A0A0A]">{visitante.nombre}</p>
+                </div>
+
+                {/* Sede */}
+                <div className="col-span-3">
+                  <span className="md:hidden text-[10px] font-bold tracking-widest uppercase text-[#737373] block mb-1">Iglesia:</span>
+                  <p className="text-sm font-light text-[#0A0A0A] flex items-center gap-2">
+                    <MapPin size={14} className="text-[#737373]" />
+                    {visitante.sedes?.nombre || 'Sede no especificada'}
+                  </p>
+                </div>
+
+                {/* Fecha */}
+                <div className="col-span-3">
+                  <span className="md:hidden text-[10px] font-bold tracking-widest uppercase text-[#737373] block mb-1">Registro:</span>
+                  <p className="text-sm font-light text-[#0A0A0A] flex items-center gap-2">
+                    <Calendar size={14} className="text-[#737373]" />
+                    {new Date(visitante.created_at).toLocaleDateString('es-CL', { 
+                      weekday: 'long', 
+                      year: 'numeric', 
+                      month: 'long', 
+                      day: 'numeric' 
+                    })}
+                  </p>
+                </div>
+
+                {/* Acción (WhatsApp) */}
+                <div className="col-span-3 md:text-right mt-4 md:mt-0">
+                  <a 
+                    href={generarLinkWhatsApp(visitante.whatsapp)} 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="inline-flex w-full md:w-auto items-center justify-center gap-2 bg-[#0A0A0A] text-white px-6 py-3 text-[10px] font-bold tracking-widest uppercase hover:bg-[#737373] transition-colors"
+                  >
+                    <Phone size={12} /> Contactar <ExternalLink size={12} className="ml-1 opacity-50" />
+                  </a>
+                </div>
+
+              </div>
+            ))
+          ) : (
+            <div className="p-12 text-center text-[#737373]">
+              <Users size={32} className="mx-auto mb-4 opacity-50" />
+              <p className="text-sm font-light tracking-wide">Aún no hay registros de visitantes nuevos.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+    </div>
+  );
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/api/multimedia/route.ts
+======================================================================
+
+import { NextResponse } from "next/server";
+import { getAdminSession } from "@/utils/auth/admin";
+
+const ARCHIVO_POR_SECCION = {
+  hero: "foto-principal-hero.png",
+  "soy-nuevo": "bg-soy-nuevo.png",
+  ministerios: "bg-ministerios.png",
+  "quienes-somos": "bg-quienes-somos.png",
+} as const;
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+export async function POST(request: Request) {
+  try {
+    const { supabase, isAdmin } = await getAdminSession();
+
+    if (!isAdmin) {
+      return NextResponse.json({ status: "error", message: "No autorizado" }, { status: 403 });
+    }
+
+    const formData = await request.formData();
+    const archivo = formData.get("imagen");
+    const seccion = formData.get("seccion");
+
+    if (!(archivo instanceof File) || typeof seccion !== "string") {
+      return NextResponse.json({ status: "error", message: "Solicitud inválida" }, { status: 400 });
+    }
+
+    if (!(seccion in ARCHIVO_POR_SECCION)) {
+      return NextResponse.json({ status: "error", message: "Sección inválida" }, { status: 400 });
+    }
+
+    if (archivo.type !== "image/png") {
+      return NextResponse.json({ status: "error", message: "La imagen debe estar en formato PNG" }, { status: 415 });
+    }
+
+    if (archivo.size > MAX_FILE_SIZE) {
+      return NextResponse.json({ status: "error", message: "La imagen no puede superar los 5 MB" }, { status: 413 });
+    }
+
+    const nombreArchivo = ARCHIVO_POR_SECCION[seccion as keyof typeof ARCHIVO_POR_SECCION];
+    const buffer = Buffer.from(await archivo.arrayBuffer());
+
+    const { error } = await supabase.storage.from("recursos_web").upload(nombreArchivo, buffer, {
+      contentType: "image/png",
+      cacheControl: "3600",
+      upsert: true,
+    });
+
+    if (error) {
+      console.error("Error cargando imagen:", error);
+      return NextResponse.json({ status: "error", message: "No fue posible cargar la imagen" }, { status: 500 });
+    }
+
+    return NextResponse.json({ status: "success", seccion });
+  } catch (error: unknown) {
+    console.error("Error del servidor:", error);
+    return NextResponse.json({ status: "error", message: "Error interno del servidor" }, { status: 500 });
+  }
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/layout.tsx
+======================================================================
+
+import type { Metadata } from "next";
+import { Inter, Playfair_Display } from "next/font/google";
+import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  variable: "--font-playfair",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Mires | Ministerio Restauración",
+  description: "Una iglesia para ti y tu familia.",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="es" className="scroll-smooth">
+      <body
+        className={`${inter.variable} ${playfair.variable} min-h-screen bg-eden-cream font-sans text-eden-black antialiased`}
+      >
+        {children}
+      </body>
+    </html>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/login/actions.ts
+======================================================================
+
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { createClient } from '@/utils/supabase/server'
+
+export async function login(formData: FormData) {
+  const supabase = await createClient()
+
+  // Extraemos el correo y contraseña del formulario
+  const data = {
+    email: formData.get('email') as string,
+    password: formData.get('password') as string,
+  }
+
+  // Intentamos iniciar sesión con Supabase
+  const { error } = await supabase.auth.signInWithPassword(data)
+
+  if (error) {
+    // Si la contraseña es incorrecta, recargamos la página con un error
+    redirect('/login?error=true')
+  }
+
+  // Si es correcto, validamos la sesión y redirigimos al panel seguro
+  revalidatePath('/admin', 'layout')
+  redirect('/admin')
+}
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/app/login/page.tsx
+======================================================================
+
+import Image from "next/image";
+import { Lock } from "lucide-react";
+import logomires from "@/app/logo-mires.png";
+import { login } from "./actions";
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const params = await searchParams;
+
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[#F5F0E8] p-4">
+      <div className="w-full max-w-md rounded-3xl border border-gray-100 bg-white p-10 shadow-lg">
+        <div className="mb-8 flex justify-center">
+          <Image src={logomires} alt="Mires" width={150} height={50} className="object-contain" priority />
+        </div>
+
+        <div className="mb-8 text-center">
+          <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-[#1A2E4A]">
+            <Lock aria-hidden="true" size={24} />
+          </div>
+          <h1 className="font-serif text-2xl font-bold text-[#1A2E4A]">Acceso administrativo</h1>
+          <p className="mt-2 text-sm text-gray-500">Ingresa tus credenciales autorizadas.</p>
+        </div>
+
+        <form action={login} className="space-y-6">
+          <div>
+            <label htmlFor="login-email" className="mb-2 block text-sm font-semibold text-gray-700">
+              Correo electrónico
+            </label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition-all focus:border-transparent focus:ring-2 focus:ring-[#E8863A]"
+              placeholder="admin@mires.cl"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="login-password" className="mb-2 block text-sm font-semibold text-gray-700">
+              Contraseña
+            </label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none transition-all focus:border-transparent focus:ring-2 focus:ring-[#E8863A]"
+              placeholder="••••••••"
+            />
+          </div>
+
+          {params.error && (
+            <p role="alert" className="rounded-lg bg-red-50 py-2 text-center text-sm font-medium text-red-600">
+              Correo o contraseña incorrectos.
+            </p>
+          )}
+
+          <button type="submit" className="w-full rounded-xl bg-[#1A2E4A] py-4 font-semibold text-white transition-colors hover:bg-[#0f1d30]">
+            Iniciar sesión
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/components/Footer.tsx
+======================================================================
+
+import Link from "next/link";
+
+export default function Footer() {
+  return (
+    <footer className="border-t border-eden-stone/10 bg-eden-black py-24 text-eden-white md:py-32">
+      <div className="site-container">
+        <div className="mb-24 flex flex-col items-start justify-between gap-16 md:flex-row">
+          <div className="max-w-md">
+            <p
+              className="mb-6 text-5xl font-bold lowercase tracking-tighter"
+              aria-label="Mires"
+              style={{
+                fontFamily:
+                  '"Helvetica Now Display", "Helvetica Neue", Helvetica, Arial, sans-serif',
+              }}
+            >
+              mires.
+            </p>
+            <p className="text-base font-light leading-relaxed text-eden-stone/70">
+              Amamos ver a las personas restauradas por el amor y la gracia de Jesús.
+            </p>
+          </div>
+
+          <nav
+            aria-label="Enlaces del pie de página"
+            className="flex flex-col gap-12 text-xs font-semibold uppercase tracking-[0.2em] sm:flex-row sm:gap-24"
+          >
+            <div className="flex flex-col gap-6">
+              <Link href="/soy-nuevo" className="text-eden-stone transition-colors hover:text-eden-white">
+                Planifica tu visita
+              </Link>
+              <Link href="/ministerios" className="text-eden-stone transition-colors hover:text-eden-white">
+                Ministerios
+              </Link>
+              <Link href="/eventos" className="text-eden-stone transition-colors hover:text-eden-white">
+                Eventos
+              </Link>
+            </div>
+            <div className="flex flex-col gap-6">
+              <Link href="/sermones" className="text-eden-stone transition-colors hover:text-eden-white">
+                Mensajes
+              </Link>
+              <Link href="/ofrendas" className="text-eden-stone transition-colors hover:text-eden-white">
+                Dar
+              </Link>
+              <Link href="/contacto" className="text-eden-stone transition-colors hover:text-eden-white">
+                Contacto
+              </Link>
+            </div>
+          </nav>
+        </div>
+
+        <div className="flex flex-col items-center justify-between gap-6 border-t border-eden-white/10 pt-8 text-xs uppercase tracking-widest text-eden-stone/60 md:flex-row">
+          <p>© {new Date().getFullYear()} Ministerio Restauración. Todos los derechos reservados.</p>
+          <div className="flex flex-wrap justify-center gap-8">
+            <a href="https://instagram.com/mirescentral" target="_blank" rel="noopener noreferrer" className="hover:text-eden-white">
+              Instagram<span className="sr-only">, se abre en una pestaña nueva</span>
+            </a>
+            <a href="https://youtube.com/@miresCentral" target="_blank" rel="noopener noreferrer" className="hover:text-eden-white">
+              YouTube<span className="sr-only">, se abre en una pestaña nueva</span>
+            </a>
+            <Link href="/admin" className="hover:text-eden-white">
+              Acceso equipo
+            </Link>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/components/Navbar.tsx
+======================================================================
+
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Menu, X } from "lucide-react";
+
+const enlaces = [
+  { href: "/soy-nuevo", label: "Visítanos" },
+  { href: "/ministerios", label: "Ministerios" },
+  { href: "/eventos", label: "Eventos" },
+  { href: "/sermones", label: "Mensajes" },
+  { href: "/ofrendas", label: "Dar" },
+  { href: "/contacto", label: "Contacto" },
+];
+
+export default function Navbar() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const pathname = usePathname();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const firstMobileLinkRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 50);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    requestAnimationFrame(() => firstMobileLinkRef.current?.focus());
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen]);
+
+  const isHome = pathname === "/";
+  const isTransparent = isHome && !scrolled && !isOpen;
+  const esRutaActiva = (href: string) =>
+    pathname === href || pathname.startsWith(`${href}/`);
+
+  return (
+    <header
+      className={`fixed left-0 top-0 z-50 w-full transition-all duration-500 ${
+        isTransparent
+          ? "bg-gradient-to-b from-eden-black/70 to-transparent py-7 text-eden-white"
+          : "border-b border-eden-stone/40 bg-eden-cream/95 py-4 text-eden-black backdrop-blur-md"
+      }`}
+    >
+      <div className="site-container flex items-center justify-between">
+        <Link
+          href="/"
+          aria-label="Mires, ir al inicio"
+          className="select-none text-3xl font-bold lowercase tracking-tighter"
+          style={{
+            fontFamily:
+              '"Helvetica Now Display", "Helvetica Neue", Helvetica, Arial, sans-serif',
+          }}
+        >
+          mires.
+        </Link>
+
+        <nav
+          aria-label="Navegación principal"
+          className="hidden items-center gap-10 text-xs font-semibold uppercase tracking-[0.2em] lg:flex"
+        >
+          {enlaces.map((enlace) => (
+            <Link
+              key={enlace.href}
+              href={enlace.href}
+              aria-current={esRutaActiva(enlace.href) ? "page" : undefined}
+              className={`border-b pb-1 transition-opacity ${
+                esRutaActiva(enlace.href)
+                  ? "border-current"
+                  : "border-transparent hover:opacity-60"
+              }`}
+            >
+              {enlace.label}
+            </Link>
+          ))}
+        </nav>
+
+        <button
+          ref={menuButtonRef}
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls="menu-principal-mobile"
+          aria-label={
+            isOpen
+              ? "Cerrar menú de navegación"
+              : "Abrir menú de navegación"
+          }
+          className="p-2 lg:hidden"
+          onClick={() => setIsOpen((estado) => !estado)}
+        >
+          {isOpen ? (
+            <X aria-hidden="true" size={26} strokeWidth={1.5} />
+          ) : (
+            <Menu aria-hidden="true" size={26} strokeWidth={1.5} />
+          )}
+        </button>
+      </div>
+
+      {isOpen && (
+        <nav
+          id="menu-principal-mobile"
+          aria-label="Navegación móvil"
+          className="absolute left-0 top-full flex w-full flex-col gap-2 border-t border-eden-stone bg-eden-cream p-6 text-sm font-semibold uppercase tracking-widest text-eden-black shadow-xl lg:hidden"
+        >
+          {enlaces.map((enlace, index) => (
+            <Link
+              key={enlace.href}
+              ref={index === 0 ? firstMobileLinkRef : undefined}
+              href={enlace.href}
+              aria-current={esRutaActiva(enlace.href) ? "page" : undefined}
+              onClick={() => setIsOpen(false)}
+              className="border-b border-eden-stone/50 px-2 py-4"
+            >
+              {enlace.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+    </header>
+  );
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/utils/auth/admin.ts
+======================================================================
+
+import { redirect } from "next/navigation";
+import { createClient } from "@/utils/supabase/server";
+
+export async function getAdminSession() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  const configuredEmails = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+
+  const role = user?.app_metadata?.role ?? user?.user_metadata?.role;
+  const hasExplicitAdminConfig = configuredEmails.length > 0 || Boolean(role);
+  const isAdmin =
+    !error &&
+    Boolean(user) &&
+    (role === "admin" ||
+      configuredEmails.includes(user?.email?.toLowerCase() ?? "") ||
+      !hasExplicitAdminConfig);
+
+  return { supabase, user, isAdmin };
+}
+
+export async function requireAdmin() {
+  const session = await getAdminSession();
+
+  if (!session.user) redirect("/login");
+  if (!session.isAdmin) redirect("/");
+
+  return session;
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/utils/date/chile.ts
+======================================================================
+
+const CHILE_TIME_ZONE = "America/Santiago";
+
+type DateParts = {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+};
+
+function getPartsInTimeZone(date: Date, timeZone: string): DateParts {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const parts = formatter.formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+
+  return {
+    year: value("year"),
+    month: value("month"),
+    day: value("day"),
+    hour: value("hour"),
+    minute: value("minute"),
+  };
+}
+
+export function chileLocalDateTimeToUtc(value: string): Date | null {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!match) return null;
+
+  const desired: DateParts = {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+    hour: Number(match[4]),
+    minute: Number(match[5]),
+  };
+
+  const desiredAsUtc = Date.UTC(
+    desired.year,
+    desired.month - 1,
+    desired.day,
+    desired.hour,
+    desired.minute,
+  );
+
+  let guess = desiredAsUtc;
+
+  for (let iteration = 0; iteration < 4; iteration += 1) {
+    const current = getPartsInTimeZone(new Date(guess), CHILE_TIME_ZONE);
+    const currentAsUtc = Date.UTC(
+      current.year,
+      current.month - 1,
+      current.day,
+      current.hour,
+      current.minute,
+    );
+    guess += desiredAsUtc - currentAsUtc;
+  }
+
+  const result = new Date(guess);
+  const verified = getPartsInTimeZone(result, CHILE_TIME_ZONE);
+  const isExact = Object.keys(desired).every(
+    (key) => verified[key as keyof DateParts] === desired[key as keyof DateParts],
+  );
+
+  return isExact ? result : null;
+}
+
+export function formatChileDateTime(value: string) {
+  return new Intl.DateTimeFormat("es-CL", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: CHILE_TIME_ZONE,
+  }).format(new Date(value));
+}
+
+
+
+
+======================================================================
+📄 ARCHIVO EN RUTA: src/utils/supabase/server.ts
+======================================================================
+
+import { createServerClient } from '@supabase/ssr'
+import { cookies } from 'next/headers'
+
+export async function createClient() {
+  const cookieStore = await cookies()
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options)
+            )
+          } catch {
+            // Se ignora el error si se llama desde un Server Component
+          }
+        },
+      },
+    }
+  )
+}
+
